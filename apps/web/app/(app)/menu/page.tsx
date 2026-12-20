@@ -363,7 +363,7 @@ export default async function MenuPage({
                               <input type="checkbox" name={t} defaultChecked={i.tags.includes(t)} /> {tagLabel[t].icon}
                             </label>
                           ))}
-                          <button style={{ ...button, padding: "4px 10px", fontSize: 14 }}>Set</button>
+                          <button style={{ ...button, height: 32, lineHeight: "30px", padding: "0 10px", fontSize: 14 }}>Set</button>
                         </form>
                       ) : (
                         i.tags.map((t) => tagLabel[t].icon).join(" ")
@@ -461,7 +461,7 @@ export default async function MenuPage({
       </table>
       {canEdit ? (
         <div style={tableActions}>
-          <Link href={ruleHref()} scroll={false} style={{ ...button, textDecoration: "none", display: "inline-block" }}>
+          <Link href={ruleHref()} scroll={false} style={{ ...button, textDecoration: "none" }}>
             + Add a rule
           </Link>
         </div>

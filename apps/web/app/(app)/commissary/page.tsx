@@ -1,7 +1,7 @@
 import { revalidatePath } from "next/cache";
 import { back, centavos, num, orgContext, peso, qty, text } from "../../../lib/org";
 import { expiryLabel, friendly, stockAt } from "../../../lib/stock";
-import { Badge, button, cell, field, Flash, formActions, formBox, input, row, table } from "../../ui";
+import { Badge, button, cell, field, Flash, formActions, formBox, input, lastRow, row, table } from "../../ui";
 
 export const dynamic = "force-dynamic";
 const PATH = "/commissary";
@@ -164,7 +164,7 @@ export default async function CommissaryPage({ searchParams }: { searchParams: P
       <h2>Receive a supplier delivery</h2>
       <form action={receive} style={formBox}>
         <input type="hidden" name="location" value={commissary.id} />
-        <div style={row}>
+        <div style={lastRow}>
         <label style={field}>Item<select style={input} name="item" required>{itemOptions((i) => i.type !== "menu")}</select></label>
         <label style={field}>Quantity<input style={input} name="qty" inputMode="decimal" size={6} required /></label>
         <label style={field}>Unit cost (PHP)<input style={input} name="unit_cost" inputMode="decimal" size={7} /></label>

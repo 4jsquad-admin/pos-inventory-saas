@@ -1,6 +1,6 @@
 import { revalidatePath } from "next/cache";
 import { back, centavos, num, orgContext, peso, qty, text } from "../../../lib/org";
-import { button, cell, field, Flash, formActions, formBox, input, ListFilter, Pager, paginate, row, table, withQuery } from "../../ui";
+import { button, cell, field, Flash, formActions, formBox, input, lastRow, ListFilter, Pager, paginate, row, table, withQuery } from "../../ui";
 
 export const dynamic = "force-dynamic";
 
@@ -86,7 +86,7 @@ export default async function ItemsPage({
 
       <h2>Add an item</h2>
       <form action={addItem} style={formBox}>
-        <div style={row}>
+        <div style={lastRow}>
         <label style={field}>
           Name
           <input style={input} name="name" required />
