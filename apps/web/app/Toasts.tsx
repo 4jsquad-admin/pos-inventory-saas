@@ -7,14 +7,36 @@ import { toast, Toaster } from "sonner";
 // Error toasts still on screen, so a later save can clear them without touching anything else.
 const openErrors = new Set<string>();
 
-/** The one place toasts appear: top right, black and white to match the rest of the app. */
+// Solid green for saved, solid red for errors, white text, so a toast can't be missed.
+const colors = {
+  "--success-bg": "#15803d",
+  "--success-border": "#15803d",
+  "--success-text": "#ffffff",
+  "--error-bg": "#c62828",
+  "--error-border": "#c62828",
+  "--error-text": "#ffffff",
+} as React.CSSProperties;
+
+/** The one place toasts appear: top right, green when something saved and red when it failed. */
 export function AppToaster() {
   return (
-    <Toaster
-      position="top-right"
-      closeButton
-      toastOptions={{ style: { fontFamily: "system-ui, sans-serif", fontSize: 15, borderRadius: 8 } }}
-    />
+    <>
+      <Toaster
+        position="top-right"
+        closeButton
+        richColors
+        style={colors}
+        toastOptions={{ style: { fontFamily: "system-ui, sans-serif", fontSize: 15, borderRadius: 8, fontWeight: 500 } }}
+      />
+      {/* Readable description and close button on the coloured backgrounds; the close button sits in the top-right corner. */}
+      <style>{`
+        [data-sonner-toast][data-rich-colors="true"] [data-description] { color: rgba(255,255,255,.9) !important; }
+        [data-sonner-toast][data-rich-colors="true"] [data-close-button] { background: rgba(0,0,0,.25); color: #fff; border-color: transparent; }
+        [data-sonner-toast] [data-close-button] { left: auto !important; right: 8px !important; top: 8px !important; transform: none !important; }
+        [data-sonner-toast]:has([data-close-button]) { padding-right: 40px; }
+        [data-sonner-toast][data-rich-colors="true"] [data-close-button]:hover { background: rgba(0,0,0,.4); }
+      `}</style>
+    </>
   );
 }
 
