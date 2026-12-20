@@ -5,6 +5,7 @@ import { centavos, num, orgContext, peso, text } from "../../../lib/org";
 import { friendly } from "../../../lib/stock";
 import { Badge, button, cell, Flash, input, ListFilter, paginate, Pager, row, table, withQuery } from "../../ui";
 import { tagLabel, type MenuTag } from "../pos/types";
+import { Modal } from "../../Modal";
 
 export const dynamic = "force-dynamic";
 
@@ -35,7 +36,19 @@ const MANAGERS = ["owner", "admin", "outlet_manager"];
 // Back to the same outlet, search and page after a change.
 function goTo(form: FormData, kind: "error" | "ok", message: string): never {
   const keep = (k: string) => text(form, k) || undefined;
-  redirect(withQuery("/menu", { location: keep("location"), q: keep("q"), category: keep("category"), page: keep("page"), [kind]: message }));
+  // After an error, reopen the rule popup it came from so the fix is one step away.
+  const modal = kind === "error" ? text(form, "modal") : "";
+  redirect(
+    withQuery("/menu", {
+      location: keep("location"),
+      q: keep("q"),
+      category: keep("category"),
+      page: keep("page"),
+      edit: modal.startsWith("edit:") ? modal.slice(5) : undefined,
+      add: modal === "add" ? "1" : undefined,
+      [kind]: message,
+    }),
+  );
 }
 
 async function savePrice(form: FormData) {
@@ -174,7 +187,7 @@ function describe(rule: RuleRow): string {
 export default async function MenuPage({
   searchParams,
 }: {
-  searchParams: Promise<{ location?: string; error?: string; ok?: string; q?: string; category?: string; page?: string; edit?: string }>;
+  searchParams: Promise<{ location?: string; error?: string; ok?: string; q?: string; category?: string; page?: string; edit?: string; add?: string }>;
 }) {
   const { supabase, locations, items, role } = await orgContext();
   const params = await searchParams;
@@ -222,21 +235,25 @@ export default async function MenuPage({
   const pageHref = (page: number) => withQuery("/menu", { location: outlet.id, q: params.q, category: params.category, page });
   const tagKeys = Object.keys(tagLabel) as MenuTag[];
   const editing = canEdit && params.edit ? (rules ?? []).find((r) => r.id === params.edit) : undefined;
-  const ruleHref = (edit?: string) =>
-    withQuery("/menu", { location: outlet.id, q: params.q, category: params.category, page: view.page > 1 ? view.page : undefined, edit }) + "#rule-form";
+  const adding = canEdit && !editing && params.add === "1";
+  const here = { location: outlet.id, q: params.q, category: params.category, page: view.page > 1 ? view.page : undefined };
+  const ruleHref = (edit?: string) => withQuery("/menu", { ...here, edit, add: edit ? undefined : "1" });
+  const closeHref = withQuery("/menu", here);
   const label = { display: "grid", gap: 4 } as const;
+  const field = { ...input, width: "100%", boxSizing: "border-box" } as const;
   const ruleForm = (r?: RuleRow) => (
-    <form action={saveRule} style={row} key={r?.id ?? "new"}>
+    <form action={saveRule} style={{ display: "grid", gap: 14 }} key={r?.id ?? "new"}>
       <input type="hidden" name="location" value={outlet.id} />
+      <input type="hidden" name="modal" value={r ? `edit:${r.id}` : "add"} />
       {keepFields}
       {r ? <input type="hidden" name="rule" value={r.id} /> : null}
       <label style={label}>
         Name
-        <input style={input} name="name" placeholder="Pastries before closing" defaultValue={r?.name ?? ""} />
+        <input style={field} name="name" placeholder="Pastries before closing" defaultValue={r?.name ?? ""} />
       </label>
       <label style={label}>
         Applies to
-        <select style={input} name="target" required defaultValue={r ? (r.item_id ? `item:${r.item_id}` : `category:${r.category}`) : undefined}>
+        <select style={field} name="target" required defaultValue={r ? (r.item_id ? `item:${r.item_id}` : `category:${r.category}`) : undefined}>
           <optgroup label="Whole category">
             {categories.map((c) => <option key={c} value={`category:${c}`}>All {c}</option>)}
           </optgroup>
@@ -247,39 +264,52 @@ export default async function MenuPage({
       </label>
       <label style={label}>
         Starts
-        <select style={input} name="kind" defaultValue={r?.trigger_kind ?? "days_before_expiry"}>
+        <select style={field} name="kind" defaultValue={r?.trigger_kind ?? "days_before_expiry"}>
           <option value="days_before_expiry">Days before the last day (0 = on the last day)</option>
           <option value="hours_before_close">Hours before closing, on the last day</option>
         </select>
       </label>
-      <label style={label}>
-        Days or hours
-        <input style={input} name="amount" inputMode="decimal" size={4} required defaultValue={r ? String(Number(r.trigger_kind === "hours_before_close" ? r.hours : r.days)) : "0"} />
-      </label>
-      <label style={label}>
-        From this time (days only)
-        <input style={input} name="from" type="time" defaultValue={r?.from_time?.slice(0, 5) ?? ""} />
-      </label>
-      <label style={label}>
-        Percent off
-        <input style={input} name="percent" inputMode="numeric" size={4} required defaultValue={r ? String(r.percent) : "20"} />
-      </label>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(140px, 1fr))", gap: 12 }}>
+        <label style={label}>
+          Days or hours
+          <input style={field} name="amount" inputMode="decimal" required defaultValue={r ? String(Number(r.trigger_kind === "hours_before_close" ? r.hours : r.days)) : "0"} />
+        </label>
+        <label style={label}>
+          From this time
+          <input style={field} name="from" type="time" defaultValue={r?.from_time?.slice(0, 5) ?? ""} />
+        </label>
+        <label style={label}>
+          Percent off
+          <input style={field} name="percent" inputMode="numeric" required defaultValue={r ? String(r.percent) : "20"} />
+        </label>
+      </div>
+      <p style={{ margin: 0, color: "#555", fontSize: 14 }}>
+        &quot;From this time&quot; is only for the days option. Leave it blank to start at opening.
+      </p>
       <label style={label}>
         Where
-        <select style={input} name="scope" defaultValue={r && !r.location_id ? "all" : "here"}>
+        <select style={field} name="scope" defaultValue={r && !r.location_id ? "all" : "here"}>
           <option value="here">{outlet.name} only</option>
           <option value="all">All outlets</option>
         </select>
       </label>
-      <button style={button}>{r ? "Save changes" : "Add rule"}</button>
       {r ? (
-        <>
+        <p style={{ margin: 0, color: "#555", fontSize: 14 }}>
+          Changes apply from the next order. Sales already made keep the price they were sold at.
+        </p>
+      ) : null}
+      <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", marginTop: 4 }}>
+        {r ? (
           <button style={{ ...button, background: "#fff", color: "#b00020", border: "1px solid #b00020" }} formAction={deleteRule} formNoValidate>
             Delete
           </button>
-          <Link href={withQuery("/menu", { location: outlet.id, q: params.q, category: params.category, page: view.page > 1 ? view.page : undefined }) + "#rules"}>Cancel</Link>
-        </>
-      ) : null}
+        ) : null}
+        <span style={{ flex: 1 }} />
+        <Link href={closeHref} scroll={false} style={{ ...button, background: "#fff", color: "#111", border: "1px solid #bbb", textDecoration: "none" }}>
+          Cancel
+        </Link>
+        <button style={button}>{r ? "Save changes" : "Add rule"}</button>
+      </div>
     </form>
   );
 
@@ -391,7 +421,7 @@ export default async function MenuPage({
 
       <div id="rules" style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
         <h2>Near-expiry discount rules</h2>
-        {canEdit ? <Link href={ruleHref() } style={{ ...button, textDecoration: "none" }}>+ Add a rule</Link> : null}
+        {canEdit ? <Link href={ruleHref()} scroll={false} style={{ ...button, textDecoration: "none" }}>+ Add a rule</Link> : null}
       </div>
       <p style={{ color: "#555" }}>
         When more than one rule fits, the till uses the biggest discount, but never goes below an item&apos;s lowest price.
@@ -413,7 +443,7 @@ export default async function MenuPage({
               <td style={cell}>
                 {canEdit ? (
                   <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
-                  <Link href={ruleHref(r.id)} style={{ ...button, textDecoration: "none" }}>Edit</Link>
+                  <Link href={ruleHref(r.id)} scroll={false} style={{ ...button, textDecoration: "none" }}>Edit</Link>
                   <form action={toggleRule}>
                     <input type="hidden" name="location" value={outlet.id} />
                         {keepFields}
@@ -430,16 +460,10 @@ export default async function MenuPage({
         </tbody>
       </table>
 
-      {canEdit ? (
-        <section id="rule-form" style={{ border: "1px solid #ddd", borderRadius: 8, padding: 16, marginTop: 16 }}>
-          <h3 style={{ marginTop: 0 }}>{editing ? `Edit “${editing.name}”` : "Add a rule"}</h3>
-          {editing ? (
-            <p style={{ color: "#555", marginTop: 0 }}>
-              Changes apply from the next order. Sales already made keep the price they were sold at.
-            </p>
-          ) : null}
+      {editing || adding ? (
+        <Modal title={editing ? `Edit “${editing.name}”` : "Add a rule"} closeHref={closeHref}>
           {ruleForm(editing)}
-        </section>
+        </Modal>
       ) : null}
     </main>
   );

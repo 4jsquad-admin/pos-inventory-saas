@@ -29,7 +29,11 @@ export function FlashToast({ error, ok }: { error?: string; ok?: string }) {
     if (!error && !ok) return;
     // The id keeps a message from showing twice when React runs effects twice in development.
     if (error) toast.error(error, { id: `error:${error}`, duration: Infinity });
-    else if (ok) toast.success(ok, { id: `ok:${ok}`, duration: 3500 });
+    else if (ok) {
+      // A save means any earlier error was dealt with, so clear it away too.
+      toast.dismiss();
+      toast.success(ok, { id: `ok:${ok}`, duration: 3500 });
+    }
     const rest = new URLSearchParams(params.toString());
     rest.delete("ok");
     rest.delete("error");
