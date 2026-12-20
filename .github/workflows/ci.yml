@@ -1,0 +1,23 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm typecheck
+      - run: pnpm test
+      - run: pnpm --filter @pos/web build
+        env:
+          NEXT_TELEMETRY_DISABLED: "1"
+      - name: Database migrations and row-level security checks
+        run: PG_BIN="$(ls -d /usr/lib/postgresql/*/bin | tail -1)" pnpm db:test
