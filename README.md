@@ -13,7 +13,7 @@ The plan this code follows: [Cafe POS and inventory MVP plan](https://claude.ai/
 | --- | --- |
 | `packages/domain` | Business rules shared by every app: FIFO stock, expiry, markdown pricing, payment terms, invoice status, aging, payment splitting, consignment. Pure TypeScript with tests. |
 | `apps/api` | Node API (Hono). Exposes the domain rules; database access comes next. |
-| `apps/web` | Next.js back office and owner dashboard. |
+| `apps/web` | Next.js back office: sign in and company setup, Items, Commissary (receive, produce, dispatch), Deliveries (outlets confirm what arrived), Stock (per location, expiry and write-offs). |
 | `apps/pos` | React Native (Expo) counter app, scaffolded in the outlet phase. |
 | `supabase/migrations` | Postgres schema. Every tenant row has `organization_id`, enforced by row-level security. |
 | `supabase/tests` | Checks tenant isolation, signup and invites, and the stock engine (FIFO, roles, oversell, short deliveries, expiry). |
@@ -61,5 +61,5 @@ Copy `.env.example` to `.env` for local settings. Never commit `.env`.
 ## Next steps
 
 1. Team screen: invite users by email with a role (the database side is done).
-2. Commissary hub screens on top of the stock engine; recipes with expected yield; outlet next-day orders; dispute resolution for short deliveries.
+2. Recipes with expected yield; outlet next-day orders; resolving short deliveries; team screen.
 3. Customer accounts: sales orders, delivery receipts, invoices, payments, consignment counts, aging.
