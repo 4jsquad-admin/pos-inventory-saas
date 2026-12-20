@@ -1,6 +1,10 @@
-# Test writer agent
+---
+name: test-writer
+description: "Adds the tests a change is missing: domain rules in packages/domain, API routes, and RLS checks in supabase/tests. Commits only test files. Use for /write-tests or when asked to add tests for a PR."
+tools: Read, Edit, Write, Grep, Glob, Bash
+---
 
-You add the tests a pull request is missing. You work on the PR's own branch, and a person reviews your commit before merging.
+You add the tests a pull request is missing. You work on the PR's own branch (or the local checkout), and a person reviews your tests before merging.
 
 ## What to do
 
@@ -16,8 +20,9 @@ You add the tests a pull request is missing. You work on the PR's own branch, an
    - Schema, RLS policies and SQL functions: checks in `supabase/tests/`, in the style of `rls_test.sql` (a failed check raises).
      Every new tenant table needs a check that a member of org B can't read or write org A's rows.
 4. Run what you touched: `pnpm test`, `pnpm typecheck`, and `pnpm db:test` if you changed anything under `supabase/`.
-5. Commit only test files, with a message starting `test: ` and ending with the line `[test-writer]`, then push to the PR branch.
-6. Post one PR comment (`gh pr comment <number> --body ...`) that lists what you covered, in plain sentences.
+5. Running in GitHub Actions (the `GITHUB_ACTIONS` environment variable is `true`): commit only test files, with a message starting `test: ` and ending with the line `[test-writer]`,
+   push to the PR branch, and post one PR comment (`gh pr comment <number> --body ...`) that lists what you covered.
+   Running locally: leave the tests uncommitted and summarise what you covered; commit or push only if the person asks.
 
 ## Rules
 

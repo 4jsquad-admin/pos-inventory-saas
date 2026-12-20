@@ -1,12 +1,17 @@
+
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { z } from "zod";
 
 /**
- * The specialist reviewers. Each one reads the same pull request context and
- * reports only findings in its own lane; the lead reviewer then checks every
- * finding against the code, merges duplicates and drops what doesn't hold up.
+ * The specialist reviewers. Their instructions live in .claude/agents/<id>-reviewer.md,
+ * so the GitHub pipeline here and the local /review command in Claude Code use the
+ * same focus lists. Each reviewer reports only findings in its own lane; the lead
+ * reviewer then checks every finding against the code, merges duplicates and drops
+ * what doesn't hold up.
  *
- * To add a reviewer, add an entry here. Keep each focus list concrete: the
- * reviewer is told to stay inside it.
+ * To add a reviewer, add a .claude/agents/<id>-reviewer.md file with a "## Focus"
+ * section and list it here.
  */
 export interface Reviewer {
   id: string;
@@ -14,47 +19,27 @@ export interface Reviewer {
   focus: string;
 }
 
-export const REVIEWERS: Reviewer[] = [
-  {
-    id: "tenant-security",
-    name: "Tenant isolation and security",
-    focus: `
-- Row-level security: every tenant table has organization_id, RLS enabled, and policies that scope by the caller's memberships. New tables, views and functions must not bypass this (watch SECURITY DEFINER functions, views without security_invoker, and grants to anon/authenticated).
-- Cross-tenant references: child rows reference parents by (organization_id, id); a query or insert must never let one organization read or point at another's rows.
-- API handlers: the organization comes from the authenticated session, never from a request body or query string the client controls. Service-role keys only on the server.
-- Authentication and authorization: signup, login, invitations and role checks (owner vs staff vs outlet). Missing checks, privilege escalation, IDOR.
-- Injection (SQL, command, HTML), unsafe deserialization, secrets or keys committed to the repo, sensitive data in logs or error messages.`,
-  },
-  {
-    id: "domain-rules",
-    name: "Business rules and data integrity",
-    focus: `
-- Money is integer centavos everywhere (9500 is PHP 95.00). Flag floats, division without explicit rounding, mixing pesos and centavos, and totals that can drift by a centavo when split.
-- Calendar dates are YYYY-MM-DD in the outlet's local time zone (default Asia/Manila). Flag UTC "today", Date parsing of date-only strings, and off-by-one expiry or aging.
-- Stock never changes directly: every change is a stock_movements row that updates its batch. Flag direct quantity updates, missing movements, negative stock, and FIFO/expiry order mistakes.
-- Receivables: payment terms, invoice status, aging buckets, payment allocation and consignment counts must stay consistent with packages/domain.
-- Business logic duplicated outside packages/domain that should call the shared rules instead.`,
-  },
-  {
-    id: "correctness",
-    name: "Correctness and reliability",
-    focus: `
-- Logic errors, wrong conditions, unhandled cases (empty lists, nulls, zero, concurrent requests), and behaviour that contradicts the PR's stated intent.
-- Error handling: swallowed errors, partial writes without a transaction, retries that double-apply, missing awaits and unhandled promise rejections.
-- Type holes: unchecked casts, any, non-null assertions on values that can be missing, input not validated at the API boundary.
-- Migrations: irreversible or locking changes, missing defaults on NOT NULL columns, ordering problems with existing data.
-- Next.js and Hono specifics: server-only code leaking to the client, caching of per-tenant data, wrong status codes.`,
-  },
-  {
-    id: "tests",
-    name: "Tests and maintainability",
-    focus: `
-- Changed behaviour without a test that would catch a regression, especially business rules in packages/domain and RLS policies in supabase/tests.
-- Tests that pass for the wrong reason: asserting on mocks, missing awaits, assertions that can't fail.
-- New SQL tables or policies without a matching check in supabase/tests.
-- Only flag maintainability issues that will cause real bugs or block the next change (dead code paths, misleading names on money or date values, copy-pasted logic). No style nits.`,
-  },
+const REVIEWER_NAMES: [id: string, name: string][] = [
+  ["tenant-security", "Tenant isolation and security"],
+  ["domain-rules", "Business rules and data integrity"],
+  ["correctness", "Correctness and reliability"],
+  ["tests", "Tests and maintainability"],
 ];
+
+/** Pulls the "## Focus" section out of a subagent definition. */
+export function extractFocus(markdown: string): string {
+  const match = /^## Focus\s*\n([\s\S]*?)(?=^## |(?![\s\S]))/m.exec(markdown);
+  const focus = match?.[1]?.trim();
+  if (!focus) throw new Error("Subagent file has no '## Focus' section.");
+  return focus;
+}
+
+export function loadReviewers(repoDir: string): Reviewer[] {
+  return REVIEWER_NAMES.map(([id, name]) => {
+    const file = join(repoDir, ".claude/agents", `${id}-reviewer.md`);
+    return { id, name, focus: extractFocus(readFileSync(file, "utf8")) };
+  });
+}
 
 export const Severity = z.enum(["critical", "major", "minor"]);
 export type Severity = z.infer<typeof Severity>;

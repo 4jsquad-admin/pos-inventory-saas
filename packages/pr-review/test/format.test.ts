@@ -2,7 +2,10 @@ import { describe, expect, it } from "vitest";
 import { parseUnifiedDiff } from "../src/diff.js";
 import { buildReviewPayload, estimateCostUsd, REVIEW_MARKER } from "../src/format.js";
 import type { ReviewResult } from "../src/review.js";
-import { REVIEWERS, type LeadFinding } from "../src/reviewers.js";
+import { fileURLToPath } from "node:url";
+import { extractFocus, loadReviewers, type LeadFinding } from "../src/reviewers.js";
+
+const REVIEWERS = loadReviewers(fileURLToPath(new URL("../../..", import.meta.url)));
 
 const files = parseUnifiedDiff(`diff --git a/x.ts b/x.ts
 --- a/x.ts
@@ -61,5 +64,17 @@ describe("estimateCostUsd", () => {
   it("prices cache reads and writes separately", () => {
     // 1000*4 + 500*20 + 50000*0.2 + 50000*5 = 274000 per million
     expect(estimateCostUsd(result([]).usage)).toBeCloseTo(0.274, 3);
+  });
+});
+
+describe("reviewer definitions", () => {
+  it("loads every reviewer's focus from .claude/agents", () => {
+    expect(REVIEWERS.map((r) => r.id)).toEqual(["tenant-security", "domain-rules", "correctness", "tests"]);
+    for (const r of REVIEWERS) expect(r.focus.startsWith("- ")).toBe(true);
+    expect(REVIEWERS[0]!.focus).toContain("Row-level security");
+    expect(REVIEWERS[0]!.focus).not.toContain("How to report");
+  });
+  it("rejects a file without a Focus section", () => {
+    expect(() => extractFocus("# Nothing here")).toThrow();
   });
 });

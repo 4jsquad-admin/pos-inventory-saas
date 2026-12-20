@@ -1,6 +1,6 @@
 name: AI planning
 
-# Requirements and design agents for GitHub issues. Code: packages/planning.
+# Requirements and design agents for GitHub issues. Agents: .claude/agents.
 #
 #   ai-spec label   → spec writer drafts user stories and acceptance criteria,
 #                      domain checker tests them against the codebase's rules,
@@ -8,8 +8,10 @@ name: AI planning
 #   ai-design label → approves the spec. Architect drafts schema, RLS, API and a
 #                      build order; threat modeller attacks it; the architect revises.
 #
-# Each label is removed after the run so it can be added again to revise.
-# Skips until ANTHROPIC_API_KEY is set.
+# With ANTHROPIC_API_KEY it runs packages/planning on the Claude API; with only
+# CLAUDE_CODE_OAUTH_TOKEN (a Claude subscription) it runs the /spec or /design
+# command in Claude Code. Each label is removed after the run so it can be added
+# again to revise.
 
 on:
   issues:
@@ -18,6 +20,7 @@ on:
 permissions:
   contents: read
   issues: write
+  id-token: write
 
 concurrency:
   group: ai-planning-${{ github.event.issue.number }}
@@ -30,41 +33,65 @@ jobs:
       (github.event.label.name == 'ai-spec' || github.event.label.name == 'ai-design')
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    env:
+      STAGE: ${{ github.event.label.name == 'ai-spec' && 'spec' || 'design' }}
+      ISSUE: ${{ github.event.issue.number }}
     steps:
-      - name: Check for the Claude API key
-        id: key
+      - name: Check for Claude credentials
+        id: auth
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
         run: |
-          if [ -z "$ANTHROPIC_API_KEY" ]; then
-            echo "::notice::Skipping the planning agents: add an ANTHROPIC_API_KEY repository secret to turn them on."
-            echo "present=false" >> "$GITHUB_OUTPUT"
+          if [ -n "$ANTHROPIC_API_KEY" ]; then mode=api
+          elif [ -n "$CLAUDE_CODE_OAUTH_TOKEN" ]; then mode=oauth
           else
-            echo "present=true" >> "$GITHUB_OUTPUT"
+            mode=none
+            echo "::notice::Skipping the planning agents: add an ANTHROPIC_API_KEY or CLAUDE_CODE_OAUTH_TOKEN repository secret to turn them on."
           fi
+          echo "mode=$mode" >> "$GITHUB_OUTPUT"
 
       - uses: actions/checkout@v4
-        if: steps.key.outputs.present == 'true'
+        if: steps.auth.outputs.mode != 'none'
       - uses: pnpm/action-setup@v4
-        if: steps.key.outputs.present == 'true'
+        if: steps.auth.outputs.mode == 'api'
       - uses: actions/setup-node@v4
-        if: steps.key.outputs.present == 'true'
+        if: steps.auth.outputs.mode == 'api'
         with:
           node-version: 22
           cache: pnpm
-      - if: steps.key.outputs.present == 'true'
+      - if: steps.auth.outputs.mode == 'api'
         run: pnpm install --frozen-lockfile --filter @pos/planning...
 
-      - name: Run the ${{ github.event.label.name }} agents
-        if: steps.key.outputs.present == 'true'
+      - name: Run the ${{ github.event.label.name }} agents (Claude API)
+        if: steps.auth.outputs.mode == 'api'
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           AGENT_MODEL: ${{ vars.AGENT_MODEL }}
           AGENT_EFFORT: ${{ vars.AGENT_EFFORT }}
-          STAGE: ${{ github.event.label.name == 'ai-spec' && 'spec' || 'design' }}
-          ISSUE: ${{ github.event.issue.number }}
         run: pnpm --filter @pos/planning plan -- --stage "$STAGE" --issue "$ISSUE"
+
+      - name: Run the ${{ github.event.label.name }} agents (Claude subscription)
+        if: steps.auth.outputs.mode == 'oauth'
+        uses: anthropics/claude-code-action@v1
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          prompt: |
+            /${{ env.STAGE }} ${{ github.event.issue.number }} --out .agent-output/${{ env.STAGE }}.md
+
+            Repository: ${{ github.repository }}. Only write the output file; a later step posts it to the issue.
+          claude_args: >-
+            --model ${{ vars.AGENT_MODEL || 'claude-opus-5-5' }}
+            --max-turns 60
+            --allowedTools "Read,Grep,Glob,LS,Write,Agent,Task,Bash(gh issue view:*)"
+      - name: Post to the issue
+        if: steps.auth.outputs.mode == 'oauth'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          bash scripts/agents/upsert-comment.sh "$ISSUE" "<!-- pos-agent-$STAGE -->" ".agent-output/$STAGE.md"
+          gh api -X POST "repos/${{ github.repository }}/issues/$ISSUE/labels" -f "labels[]=$STAGE-drafted" > /dev/null || true
 
       - name: Remove the trigger label so it can be added again
         if: always()

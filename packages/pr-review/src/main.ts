@@ -18,6 +18,7 @@ import { buildContext, readDiff, type PullRequestInfo } from "./context.js";
 import { buildReviewPayload } from "./format.js";
 import { postReview } from "./github.js";
 import { runReview, type ReviewOptions } from "./review.js";
+import { loadReviewers } from "./reviewers.js";
 
 interface PullRequestEvent {
   pull_request: {
@@ -73,6 +74,7 @@ async function main(): Promise<void> {
 
   const client = new Anthropic({ timeout: 15 * 60 * 1000 });
   const result = await runReview(client, ctx, {
+    reviewers: loadReviewers(repoDir),
     model: process.env.REVIEW_MODEL || undefined,
     effort: (process.env.REVIEW_EFFORT as ReviewOptions["effort"]) || undefined,
   });

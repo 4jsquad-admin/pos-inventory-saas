@@ -17,10 +17,12 @@ The review is always posted as a comment, so it never blocks a merge on its own.
 
 ## Turning it on
 
-1. Add a repository secret named `ANTHROPIC_API_KEY` (Settings → Secrets and variables → Actions).
-   Until it exists the workflow skips with a notice.
-2. Optional repository variables: `REVIEW_MODEL` (default `claude-opus-5-5`) and `REVIEW_EFFORT`
-   (`low` to `max`, default `high`).
+See [docs/agents.md](../../docs/agents.md). With an `ANTHROPIC_API_KEY` secret the workflow runs this package; with only a
+`CLAUDE_CODE_OAUTH_TOKEN` (your Claude subscription) it runs the `/team-review` command in Claude Code and posts the report
+as a PR comment. Locally, run `/team-review` in Claude Code.
+
+Optional repository variables for this package: `REVIEW_MODEL` (default `claude-opus-5-5`) and `REVIEW_EFFORT`
+(`low` to `max`, default `high`).
 
 The workflow (`.github/workflows/pr-review.yml`) runs when a non-draft PR is opened, reopened or marked ready.
 To review again after new commits, add the `ai-review` label; the workflow removes it when done.
@@ -38,7 +40,7 @@ pnpm --filter @pos/pr-review review -- --base origin/main --head HEAD --dry-run
 
 - Teach the reviewers about the codebase in [`guidelines.md`](guidelines.md): add a rule when they miss something
   or keep flagging something that is fine here.
-- Add or change a specialist in [`src/reviewers.ts`](src/reviewers.ts).
+- Change a specialist's focus in its file in [`.claude/agents`](../../.claude/agents) (the `## Focus` section). Both this package and `/team-review` read it. To add one, add a file and list it in [`src/reviewers.ts`](src/reviewers.ts) and the `/team-review` skill.
 - Each review reports its token use and an estimated cost in the collapsed "Reviewers" section.
 
 ## Security notes

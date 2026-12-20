@@ -15,7 +15,11 @@ Requirements and design agents that work on GitHub issues. A person approves eac
 The agents read the README, `packages/pr-review/guidelines.md`, `packages/domain`, `apps/api` and the Supabase schema and tests.
 They have no tools and change no code: their output is an issue comment for people to check.
 
-## Running it locally
+## Other ways to run it
+
+In Claude Code, `/spec <issue>` and `/design <issue>` run the same stages with the subagents in `.claude/agents`, on your Claude subscription. On GitHub, a `CLAUDE_CODE_OAUTH_TOKEN` secret runs those commands when there is no API key. See [docs/agents.md](../../docs/agents.md).
+
+## Running this package locally
 
 ```bash
 ant auth login   # or set ANTHROPIC_API_KEY

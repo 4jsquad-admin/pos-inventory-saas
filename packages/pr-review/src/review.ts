@@ -4,7 +4,6 @@ import type { BetaTextBlockParam, BetaUsage } from "@anthropic-ai/sdk/resources/
 import type { ReviewContext } from "./context.js";
 import {
   LeadOutput,
-  REVIEWERS,
   SpecialistOutput,
   type LeadOutput as LeadOutputT,
   type Reviewer,
@@ -16,7 +15,7 @@ export const DEFAULT_MODEL = "claude-opus-5-5";
 export interface ReviewOptions {
   model?: string;
   effort?: "low" | "medium" | "high" | "xhigh" | "max";
-  reviewers?: Reviewer[];
+  reviewers: Reviewer[];
 }
 
 export interface SpecialistResult {
@@ -60,11 +59,11 @@ function sharedSystem(ctx: ReviewContext): BetaTextBlockParam[] {
 export async function runReview(
   client: Anthropic,
   ctx: ReviewContext,
-  opts: ReviewOptions = {},
+  opts: ReviewOptions,
 ): Promise<ReviewResult> {
   const model = opts.model ?? DEFAULT_MODEL;
   const effort = opts.effort ?? "high";
-  const reviewers = opts.reviewers ?? REVIEWERS;
+  const reviewers = opts.reviewers;
   const usage: UsageTotals = { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, calls: 0 };
 
   const specialists = await Promise.all(
