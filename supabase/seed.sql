@@ -1,0 +1,2 @@
+-- Local development seed data. Runs after migrations on `supabase db reset`.
+-- Intentionally empty: create a company through the app's signup and onboarding screens.

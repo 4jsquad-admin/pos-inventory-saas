@@ -1,27 +1,54 @@
-import { agingBucket, discountedPrice } from "@pos/domain";
+import { redirect } from "next/navigation";
+import { serverClient } from "../lib/supabase/server";
 
-// Placeholder home screen. Real data arrives once Supabase auth and the API are wired in.
-const sample = discountedPrice(
-  { id: "croissant", category: "pastry", price: 9500, priceFloor: 4000 },
-  { id: "b1", itemId: "croissant", qtyRemaining: 6, madeDate: "2026-12-20", expiryDate: "2026-12-20" },
-  [{ id: "last-hour", category: "pastry", trigger: { kind: "hoursBeforeClose", hours: 1 }, percent: 50 }],
-  { today: "2026-12-20", now: "20:15", closingTime: "21:00" },
-);
+export const dynamic = "force-dynamic";
 
-const peso = (centavos: number) => `PHP ${(centavos / 100).toFixed(2)}`;
+interface Location {
+  id: string;
+  name: string;
+  type: "commissary" | "outlet";
+  businesses: { name: string } | null;
+}
 
-export default function Home() {
+export default async function Home() {
+  const supabase = await serverClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) redirect("/login");
+
+  const { data: orgs, error } = await supabase.from("organizations").select("id, name, plan").order("created_at");
+  if (error) throw new Error(error.message);
+  const org = orgs?.[0];
+  if (!org) redirect("/onboarding");
+
+  const { data: locations } = await supabase
+    .from("locations")
+    .select("id, name, type, businesses(name)")
+    .eq("organization_id", org.id)
+    .order("type")
+    .returns<Location[]>();
+
   return (
-    <main>
-      <h1>Back office</h1>
-      <p>Project skeleton. Modules to come: stock, commissary, outlets, customer accounts, expenses, dashboard.</p>
-      <h2>Shared rules check</h2>
+    <main style={{ maxWidth: 720, margin: "0 auto" }}>
+      <header style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+        <h1>{org.name}</h1>
+        <form action="/auth/signout" method="post">
+          <button type="submit">Sign out</button>
+        </form>
+      </header>
+      <p>
+        Signed in as {user.email}. Plan: {org.plan}.
+      </p>
+      <h2>Locations</h2>
       <ul>
-        <li>
-          Croissant in its last hour: {peso(sample.price)} ({sample.percent}% off)
-        </li>
-        <li>Invoice due 2026-11-30, checked on 2026-12-20: {agingBucket("2026-11-30", "2026-12-20")} days late</li>
+        {(locations ?? []).map((l) => (
+          <li key={l.id}>
+            {l.name} ({l.type === "commissary" ? "commissary" : `outlet of ${l.businesses?.name ?? "a business"}`})
+          </li>
+        ))}
       </ul>
+      <p>Next modules: items, commissary stock and production, dispatch, outlet POS, customer accounts.</p>
     </main>
   );
 }
