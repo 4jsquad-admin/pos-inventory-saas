@@ -1,7 +1,7 @@
 import { revalidatePath } from "next/cache";
 import { back, num, orgContext, qty, text } from "../../../lib/org";
 import { friendly } from "../../../lib/stock";
-import { Badge, button, cell, Flash, input, table } from "../../ui";
+import { actions, Badge, button, cell, Flash, input, table } from "../../ui";
 
 export const dynamic = "force-dynamic";
 const PATH = "/deliveries";
@@ -103,7 +103,7 @@ export default async function DeliveriesPage({ searchParams }: { searchParams: P
                 ))}
               </tbody>
             </table>
-            {t.status === "sent" ? <button style={button}>Confirm what arrived</button> : null}
+            {t.status === "sent" ? <div style={actions}><button style={button}>Confirm what arrived</button></div> : null}
           </form>
         </section>
       ))}

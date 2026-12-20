@@ -3,7 +3,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { centavos, num, orgContext, peso, text } from "../../../lib/org";
 import { friendly } from "../../../lib/stock";
-import { Badge, button, cell, Flash, input, ListFilter, paginate, Pager, row, table, withQuery } from "../../ui";
+import { actions, Badge, button, cell, Flash, input, ListFilter, paginate, Pager, row, table, withQuery } from "../../ui";
 import { tagLabel, type MenuTag } from "../pos/types";
 import { Modal } from "../../Modal";
 
@@ -458,11 +458,11 @@ export default async function MenuPage({
         </tbody>
       </table>
       {canEdit ? (
-        <p>
+        <div style={actions}>
           <Link href={ruleHref()} scroll={false} style={{ ...button, textDecoration: "none", display: "inline-block" }}>
             + Add a rule
           </Link>
-        </p>
+        </div>
       ) : null}
 
       {editing || adding ? (

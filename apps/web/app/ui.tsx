@@ -30,6 +30,8 @@ export function ErrorText({ message }: { message: string | null }) {
 export const table: CSSProperties = { borderCollapse: "collapse", width: "100%", margin: "8px 0 24px" };
 export const cell: CSSProperties = { borderBottom: "1px solid #eee", padding: "6px 8px", textAlign: "left" };
 export const row: CSSProperties = { display: "flex", gap: 8, flexWrap: "wrap", alignItems: "end" };
+/** A page's main action under a list or form, kept to the right on every page. */
+export const actions: CSSProperties = { display: "flex", justifyContent: "flex-end", gap: 8, flexWrap: "wrap", margin: "12px 0" };
 
 /** Shows ?error= or ?ok= messages that server actions redirect back with. */
 /** A page's save or error message, shown as a toast. */

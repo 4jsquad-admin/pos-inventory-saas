@@ -1,7 +1,7 @@
 import { revalidatePath } from "next/cache";
 import { back, centavos, num, orgContext, peso, qty, text } from "../../../lib/org";
 import { expiryLabel, friendly, stockAt } from "../../../lib/stock";
-import { Badge, button, cell, field, Flash, input, row, table } from "../../ui";
+import { actions, Badge, button, cell, field, Flash, input, row, table } from "../../ui";
 
 export const dynamic = "force-dynamic";
 const PATH = "/commissary";
@@ -189,7 +189,7 @@ export default async function CommissaryPage({ searchParams }: { searchParams: P
             <input style={input} name={`input_qty_${i}`} inputMode="decimal" size={6} placeholder="Qty" />
           </div>
         ))}
-        <p><button style={button}>Record production</button></p>
+        <div style={actions}><button style={button}>Record production</button></div>
       </form>
 
       <h2>Dispatch to an outlet</h2>
@@ -212,7 +212,7 @@ export default async function CommissaryPage({ searchParams }: { searchParams: P
               <input style={input} name={`qty_${i}`} inputMode="decimal" size={6} placeholder="Qty" />
             </div>
           ))}
-          <p><button style={button}>Dispatch</button></p>
+          <div style={actions}><button style={button}>Dispatch</button></div>
         </form>
       )}
     </main>
