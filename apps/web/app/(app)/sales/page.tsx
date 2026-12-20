@@ -3,7 +3,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { orgContext, peso, qty, text } from "../../../lib/org";
 import { friendly, stockAt } from "../../../lib/stock";
-import { Badge, button, cell, Flash, input, row, table } from "../../ui";
+import { Badge, button, cell, Flash, input, paginate, Pager, row, table, withQuery } from "../../ui";
 import { methodLabel, type PaymentMethod } from "../pos/types";
 
 export const dynamic = "force-dynamic";
@@ -46,7 +46,7 @@ const manilaToday = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Man
 export default async function SalesPage({
   searchParams,
 }: {
-  searchParams: Promise<{ location?: string; date?: string; error?: string; ok?: string }>;
+  searchParams: Promise<{ location?: string; date?: string; error?: string; ok?: string; ipage?: string; spage?: string }>;
 }) {
   const { supabase, locations, items, role } = await orgContext();
   const params = await searchParams;
@@ -87,6 +87,9 @@ export default async function SalesPage({
   const sum = (f: (s: SaleRow) => number) => done.reduce((t, s) => t + Number(f(s)), 0);
   const byMethod = new Map<PaymentMethod, number>();
   for (const s of done) for (const p of s.sale_payments) byMethod.set(p.method, (byMethod.get(p.method) ?? 0) + Number(p.amount_centavos));
+  const itemView = paginate(days ?? [], params.ipage, 15);
+  const slipView = paginate(sales ?? [], params.spage, 20);
+  const here = { location: outlet.id, date, ipage: itemView.page, spage: slipView.page };
   const totalNet = (days ?? []).reduce((t, d) => t + Number(d.net_centavos), 0);
   const totalCost = (days ?? []).reduce((t, d) => t + Number(d.cost_centavos), 0);
 
@@ -116,7 +119,7 @@ export default async function SalesPage({
           <tr>{["Item", "Sold", "On deal", "Net sales", "Discounts", "Cost", "Left now", "Expiring today"].map((h) => <th key={h} style={cell}>{h}</th>)}</tr>
         </thead>
         <tbody>
-          {(days ?? []).map((d) => (
+          {itemView.rows.map((d) => (
             <tr key={`${d.item_id}|${d.variant}`}>
               <td style={cell}>
                 {item.get(d.item_id)?.name}
@@ -134,6 +137,7 @@ export default async function SalesPage({
           {(days ?? []).length === 0 ? <tr><td style={cell} colSpan={8}>No sales on this day.</td></tr> : null}
         </tbody>
       </table>
+      <Pager {...itemView} href={(n) => withQuery("/sales", { ...here, ipage: n })} />
 
       <h2>Order slips</h2>
       <table style={table}>
@@ -141,7 +145,7 @@ export default async function SalesPage({
           <tr>{["Slip", "Time", "Total", "Paid by", "Status", ""].map((h) => <th key={h} style={cell}>{h}</th>)}</tr>
         </thead>
         <tbody>
-          {(sales ?? []).map((s) => (
+          {slipView.rows.map((s) => (
             <tr key={s.id} style={{ opacity: s.status === "voided" ? 0.6 : 1 }}>
               <td style={cell}>#{s.slip_no}</td>
               <td style={cell}>{new Date(s.sold_at).toLocaleTimeString("en-PH", { timeZone: "Asia/Manila", hour: "numeric", minute: "2-digit" })}</td>
@@ -168,6 +172,7 @@ export default async function SalesPage({
           ))}
         </tbody>
       </table>
+      <Pager {...slipView} href={(n) => withQuery("/sales", { ...here, spage: n })} />
     </main>
   );
 }

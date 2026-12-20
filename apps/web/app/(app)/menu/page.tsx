@@ -3,7 +3,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { centavos, num, orgContext, peso, text } from "../../../lib/org";
 import { friendly } from "../../../lib/stock";
-import { Badge, button, cell, Flash, input, row, table } from "../../ui";
+import { Badge, button, cell, Flash, input, ListFilter, paginate, Pager, row, table, withQuery } from "../../ui";
 import { tagLabel, type MenuTag } from "../pos/types";
 
 export const dynamic = "force-dynamic";
@@ -32,8 +32,10 @@ interface RuleRow {
 
 const MANAGERS = ["owner", "admin", "outlet_manager"];
 
-function goTo(location: string, kind: "error" | "ok", message: string): never {
-  redirect(`/menu?location=${encodeURIComponent(location)}&${kind}=${encodeURIComponent(message)}`);
+// Back to the same outlet, search and page after a change.
+function goTo(form: FormData, kind: "error" | "ok", message: string): never {
+  const keep = (k: string) => text(form, k) || undefined;
+  redirect(withQuery("/menu", { location: keep("location"), q: keep("q"), category: keep("category"), page: keep("page"), [kind]: message }));
 }
 
 async function savePrice(form: FormData) {
@@ -46,23 +48,23 @@ async function savePrice(form: FormData) {
     price = centavos(form, "price");
     floor = centavos(form, "floor") ?? 0;
   } catch (e) {
-    goTo(location, "error", (e as Error).message);
+    goTo(form, "error", (e as Error).message);
   }
   const item = text(form, "item");
   const was = form.has("was") ? text(form, "was") : null;
   const variant = text(form, "variant");
   if (price === null) {
-    if (was === null) goTo(location, "error", "Enter a price.");
+    if (was === null) goTo(form, "error", "Enter a price.");
     const { error } = await supabase.from("menu_prices").delete().match({ location_id: location, item_id: item, variant: was });
-    if (error) goTo(location, "error", friendly(error));
+    if (error) goTo(form, "error", friendly(error));
     revalidatePath("/menu");
     revalidatePath("/pos");
-    goTo(location, "ok", "Removed from this outlet's menu.");
+    goTo(form, "ok", "Removed from this outlet's menu.");
   }
-  if ((floor ?? 0) > price) goTo(location, "error", "The lowest price can't be more than the price.");
+  if ((floor ?? 0) > price) goTo(form, "error", "The lowest price can't be more than the price.");
   if (was !== null && was !== variant) {
     const { error } = await supabase.from("menu_prices").delete().match({ location_id: location, item_id: item, variant: was });
-    if (error) goTo(location, "error", friendly(error));
+    if (error) goTo(form, "error", friendly(error));
   }
   const { error } = await supabase.from("menu_prices").upsert({
     organization_id: org.id,
@@ -74,10 +76,10 @@ async function savePrice(form: FormData) {
     is_available: form.get("available") === "on",
     updated_at: new Date().toISOString(),
   });
-  if (error) goTo(location, "error", friendly(error));
+  if (error) goTo(form, "error", friendly(error));
   revalidatePath("/menu");
   revalidatePath("/pos");
-  goTo(location, "ok", "Price saved.");
+  goTo(form, "ok", "Price saved.");
 }
 
 async function saveTags(form: FormData) {
@@ -86,10 +88,10 @@ async function saveTags(form: FormData) {
   const location = text(form, "location");
   const tags = (Object.keys(tagLabel) as MenuTag[]).filter((t) => form.get(t) === "on");
   const { error } = await supabase.from("items").update({ tags }).eq("id", text(form, "item"));
-  if (error) goTo(location, "error", friendly(error));
+  if (error) goTo(form, "error", friendly(error));
   revalidatePath("/menu");
   revalidatePath("/pos");
-  goTo(location, "ok", "Badges saved.");
+  goTo(form, "ok", "Badges saved.");
 }
 
 async function addRule(form: FormData) {
@@ -104,10 +106,10 @@ async function addRule(form: FormData) {
     amount = num(form, "amount");
     percent = num(form, "percent");
   } catch (e) {
-    goTo(location, "error", (e as Error).message);
+    goTo(form, "error", (e as Error).message);
   }
-  if (!percent || percent < 1 || percent > 100) goTo(location, "error", "Discount must be 1 to 100 percent.");
-  if (amount === null || amount < 0) goTo(location, "error", "Enter the hours or days.");
+  if (!percent || percent < 1 || percent > 100) goTo(form, "error", "Discount must be 1 to 100 percent.");
+  if (amount === null || amount < 0) goTo(form, "error", "Enter the hours or days.");
   const [targetKind, targetValue] = target.split(":", 2);
   const { error } = await supabase.from("discount_rules").insert({
     organization_id: org.id,
@@ -121,10 +123,10 @@ async function addRule(form: FormData) {
     from_time: kind === "days_before_expiry" && text(form, "from") ? text(form, "from") : null,
     percent: Math.round(percent),
   });
-  if (error) goTo(location, "error", friendly(error));
+  if (error) goTo(form, "error", friendly(error));
   revalidatePath("/menu");
   revalidatePath("/pos");
-  goTo(location, "ok", "Discount rule added.");
+  goTo(form, "ok", "Discount rule added.");
 }
 
 async function toggleRule(form: FormData) {
@@ -135,10 +137,10 @@ async function toggleRule(form: FormData) {
     .from("discount_rules")
     .update({ is_active: text(form, "active") === "true" })
     .eq("id", text(form, "rule"));
-  if (error) goTo(location, "error", friendly(error));
+  if (error) goTo(form, "error", friendly(error));
   revalidatePath("/menu");
   revalidatePath("/pos");
-  goTo(location, "ok", "Discount rule updated.");
+  goTo(form, "ok", "Discount rule updated.");
 }
 
 function describe(rule: RuleRow): string {
@@ -150,7 +152,7 @@ function describe(rule: RuleRow): string {
 export default async function MenuPage({
   searchParams,
 }: {
-  searchParams: Promise<{ location?: string; error?: string; ok?: string }>;
+  searchParams: Promise<{ location?: string; error?: string; ok?: string; q?: string; category?: string; page?: string }>;
 }) {
   const { supabase, locations, items, role } = await orgContext();
   const params = await searchParams;
@@ -182,6 +184,19 @@ export default async function MenuPage({
     .sort((a, b) => (a.category ?? "").localeCompare(b.category ?? "") || a.name.localeCompare(b.name));
   const itemName = new Map(items.map((i) => [i.id, i.name]));
   const categories = [...new Set(sellable.map((i) => i.category).filter((c): c is string => !!c))].sort();
+  const term = (params.q ?? "").trim().toLowerCase();
+  const filtered = sellable.filter(
+    (i) => (!term || i.name.toLowerCase().includes(term)) && (!params.category || i.category === params.category),
+  );
+  const view = paginate(filtered, params.page, 20);
+  const keepFields = (
+    <>
+      {params.q ? <input type="hidden" name="q" value={params.q} /> : null}
+      {params.category ? <input type="hidden" name="category" value={params.category} /> : null}
+      {view.page > 1 ? <input type="hidden" name="page" value={view.page} /> : null}
+    </>
+  );
+  const pageHref = (page: number) => withQuery("/menu", { location: outlet.id, q: params.q, category: params.category, page });
   const tagKeys = Object.keys(tagLabel) as MenuTag[];
 
   return (
@@ -199,17 +214,18 @@ export default async function MenuPage({
         Give each size its own row (for example 16oz and 20oz); leave Size blank when there is one price. The lowest price is a
         floor that discounts never go below. Clear a price and save to take that size off this outlet&apos;s menu.
       </p>
+      <ListFilter path="/menu" q={params.q} category={params.category} categories={categories} keep={{ location: outlet.id }} />
       <table style={table}>
         <thead>
           <tr>{["Item", "Badges", "Size", "Price (PHP)", "Lowest (PHP)", "On sale", ""].map((h) => <th key={h} style={cell}>{h}</th>)}</tr>
         </thead>
         <tbody>
-          {sellable.flatMap((i) => {
+          {view.rows.flatMap((i) => {
             const rows: (PriceRow | null)[] = [...(pricesOf.get(i.id) ?? []), null];
             return rows.map((p, n) => {
               const formId = `price-${i.id}-${n}`;
               const isNew = p === null;
-              if (isNew && n > 0 && !canEdit) return null;
+              if (isNew && n > 0) return null; // new sizes are added with the form below the table
               return (
                 <tr key={formId} style={{ background: isNew && n > 0 ? "#fbfbfb" : undefined }}>
                   <td style={cell}>
@@ -225,6 +241,7 @@ export default async function MenuPage({
                       canEdit ? (
                         <form action={saveTags} style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap", fontSize: 13 }}>
                           <input type="hidden" name="location" value={outlet.id} />
+                        {keepFields}
                           <input type="hidden" name="item" value={i.id} />
                           {tagKeys.map((t) => (
                             <label key={t} title={tagLabel[t].text}>
@@ -254,6 +271,7 @@ export default async function MenuPage({
                     {canEdit ? (
                       <form id={formId} action={savePrice}>
                         <input type="hidden" name="location" value={outlet.id} />
+                        {keepFields}
                         <input type="hidden" name="item" value={i.id} />
                         {p ? <input type="hidden" name="was" value={p.variant} /> : null}
                         <button style={{ ...button, padding: "6px 12px" }}>{isNew ? "Add" : "Save"}</button>
@@ -266,6 +284,23 @@ export default async function MenuPage({
           })}
         </tbody>
       </table>
+      <Pager {...view} href={pageHref} />
+      {canEdit ? (
+        <form action={savePrice} style={{ ...row, marginBottom: 16 }}>
+          <input type="hidden" name="location" value={outlet.id} />
+          {keepFields}
+          <strong style={{ alignSelf: "center" }}>Add a size or price:</strong>
+          <select style={input} name="item" required defaultValue="">
+            <option value="" disabled>Item</option>
+            {filtered.map((i) => <option key={i.id} value={i.id}>{i.name}</option>)}
+          </select>
+          <input style={input} name="variant" placeholder="Size, e.g. 12oz" size={10} />
+          <input style={input} name="price" inputMode="decimal" placeholder="Price" size={7} required />
+          <input style={input} name="floor" inputMode="decimal" placeholder="Lowest" size={7} />
+          <input type="hidden" name="available" value="on" />
+          <button style={button}>Add</button>
+        </form>
+      ) : null}
       <p style={{ color: "#555", fontSize: 13 }}>
         {tagKeys.map((t) => `${tagLabel[t].icon} ${tagLabel[t].text}`).join(" · ")}
       </p>
@@ -291,6 +326,7 @@ export default async function MenuPage({
                 {canEdit ? (
                   <form action={toggleRule}>
                     <input type="hidden" name="location" value={outlet.id} />
+                        {keepFields}
                     <input type="hidden" name="rule" value={r.id} />
                     <input type="hidden" name="active" value={String(!r.is_active)} />
                     <button style={{ ...button, background: r.is_active ? "#777" : "#111" }}>{r.is_active ? "Turn off" : "Turn on"}</button>
@@ -308,6 +344,7 @@ export default async function MenuPage({
           <h3>Add a rule</h3>
           <form action={addRule} style={row}>
             <input type="hidden" name="location" value={outlet.id} />
+                        {keepFields}
             <label style={{ display: "grid", gap: 4 }}>
               Name
               <input style={input} name="name" placeholder="Pastries before closing" />

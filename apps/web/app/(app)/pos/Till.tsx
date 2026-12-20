@@ -45,6 +45,8 @@ const small = { fontSize: 13, color: "#555" };
 const btn = { padding: "10px 14px", fontSize: 16, borderRadius: 6, border: "1px solid #bbb", background: "white", color: ink, cursor: "pointer" };
 const primary = { ...btn, background: ink, color: "white", border: `1px solid ${ink}` };
 const sizeBtn = { ...btn, padding: "6px 8px", fontSize: 14, lineHeight: 1.2 };
+const PAGE_SIZE = 12;
+const FAVORITES = "★ Favorites";
 
 export function Till({ locationId, menu }: { locationId: string; menu: MenuRow[] }) {
   const router = useRouter();
@@ -57,13 +59,19 @@ export function Till({ locationId, menu }: { locationId: string; menu: MenuRow[]
   const [reference, setReference] = useState("");
   const [clientRef, setClientRef] = useState(newRef);
   const [done, setDone] = useState<SaleResult | null>(null);
-  const [category, setCategory] = useState<string>("All");
+  const [category, setCategory] = useState<string>(FAVORITES);
+  const [search, setSearch] = useState("");
+  const [page, setPage] = useState(1);
   const [pending, start] = useTransition();
 
   const byId = useMemo(() => new Map(menu.map((m) => [m.item_id, m])), [menu]);
   const mains = useMemo(() => menu.filter((m) => !m.is_addon), [menu]);
   const addons = useMemo(() => menu.filter((m) => m.is_addon), [menu]);
-  const categories = useMemo(() => ["All", ...new Set(mains.map((m) => m.category ?? "Other"))], [mains]);
+  const hasFavorites = useMemo(() => mains.some((m) => m.tags.includes("crowd_favorite")), [mains]);
+  const categories = useMemo(
+    () => [...(hasFavorites ? [FAVORITES] : []), "All", ...new Set(mains.map((m) => m.category ?? "Other"))],
+    [mains, hasFavorites],
+  );
   const lines: CartLine[] = useMemo(() => [...cart].map(([key, qty]) => ({ ...splitKey(key), qty })), [cart]);
 
   // Re-price on the server whenever the cart changes, so discounts shown are the ones charged.
@@ -137,16 +145,46 @@ export function Till({ locationId, menu }: { locationId: string; menu: MenuRow[]
     });
   }
 
-  const shown = mains.filter((m) => category === "All" || (m.category ?? "Other") === category);
+  // Typing searches the whole menu; otherwise the chosen tab narrows it. Either way, 12 to a page.
+  const term = search.trim().toLowerCase();
+  const matching = mains.filter((m) =>
+    term
+      ? m.name.toLowerCase().includes(term)
+      : category === "All" ||
+        (category === FAVORITES ? m.tags.includes("crowd_favorite") : (m.category ?? "Other") === category),
+  );
+  const pages = Math.max(1, Math.ceil(matching.length / PAGE_SIZE));
+  const current = Math.min(page, pages);
+  const shown = matching.slice((current - 1) * PAGE_SIZE, current * PAGE_SIZE);
+  const pick = (c: string) => {
+    setCategory(c);
+    setSearch("");
+    setPage(1);
+  };
   const addonsFor = (row: MenuRow | undefined) =>
     row && !row.is_addon ? addons.filter((a) => a.addon_for.length === 0 || a.addon_for.includes(row.category ?? "")) : [];
 
   return (
     <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 3fr) minmax(320px, 2fr)", gap: 20, alignItems: "start" }}>
       <section>
-        <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 12 }}>
+        <input
+          type="search"
+          placeholder="Search the menu"
+          aria-label="Search the menu"
+          value={search}
+          onChange={(e) => {
+            setSearch(e.target.value);
+            setPage(1);
+          }}
+          style={{ width: "100%", boxSizing: "border-box", padding: "10px 12px", fontSize: 16, border: "1px solid #bbb", borderRadius: 6, marginBottom: 8 }}
+        />
+        <div style={{ display: "flex", gap: 6, overflowX: "auto", paddingBottom: 6, marginBottom: 8 }}>
           {categories.map((c) => (
-            <button key={c} style={{ ...(c === category ? primary : btn), padding: "6px 12px", fontSize: 14 }} onClick={() => setCategory(c)}>
+            <button
+              key={c}
+              style={{ ...(c === category && !term ? primary : btn), padding: "6px 12px", fontSize: 14, whiteSpace: "nowrap", flex: "none" }}
+              onClick={() => pick(c)}
+            >
               {c}
             </button>
           ))}
@@ -197,8 +235,23 @@ export function Till({ locationId, menu }: { locationId: string; menu: MenuRow[]
               </div>
             );
           })}
-          {shown.length === 0 ? <p>No items are priced for this outlet yet. Set prices under Menu.</p> : null}
+          {shown.length === 0 ? (
+            <p>{term ? `Nothing on the menu matches "${search.trim()}".` : "No items here yet. Set prices under Menu."}</p>
+          ) : null}
         </div>
+        {pages > 1 ? (
+          <div style={{ display: "flex", gap: 8, alignItems: "center", justifyContent: "center", marginTop: 12 }}>
+            <button style={{ ...btn, opacity: current === 1 ? 0.4 : 1 }} disabled={current === 1} onClick={() => setPage(current - 1)}>
+              ‹ Prev
+            </button>
+            <span style={small}>
+              Page {current} of {pages} · {matching.length} items
+            </span>
+            <button style={{ ...btn, opacity: current === pages ? 0.4 : 1 }} disabled={current === pages} onClick={() => setPage(current + 1)}>
+              Next ›
+            </button>
+          </div>
+        ) : null}
       </section>
 
       <aside style={{ border: "1px solid #d6d6d6", borderRadius: 8, padding: 16, position: "sticky", top: 12, background: "#fafafa" }}>
