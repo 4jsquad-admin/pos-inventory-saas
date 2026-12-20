@@ -1,0 +1,43 @@
+name: Deploy database
+# Applies new files in supabase/migrations to the hosted Supabase project.
+# Needs the repository secret SUPABASE_DB_URL: the project's "Session pooler" connection
+# string (Supabase dashboard > Connect), with the database password filled in.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ["supabase/migrations/**"]
+concurrency: deploy-db
+jobs:
+  migrate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check the secret is set
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+        run: |
+          if [ -z "$SUPABASE_DB_URL" ]; then
+            echo "::notice::SUPABASE_DB_URL is not set yet, so there is nothing to deploy. See docs/DEPLOY.md."
+            echo "skip=true" >> "$GITHUB_ENV"
+          fi
+      - uses: actions/checkout@v4
+        if: env.skip != 'true'
+      - uses: pnpm/action-setup@v4
+        if: env.skip != 'true'
+      - uses: actions/setup-node@v4
+        if: env.skip != 'true'
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+        if: env.skip != 'true'
+      - name: List migrations still to apply
+        if: env.skip != 'true'
+        run: pnpm supabase db push --remote="$SUPABASE_DB_URL" --skip-vault --dry-run
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+      - name: Apply migrations
+        if: env.skip != 'true'
+        run: pnpm supabase db push --remote="$SUPABASE_DB_URL" --skip-vault --yes
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}

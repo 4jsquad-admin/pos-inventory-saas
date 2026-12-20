@@ -47,8 +47,7 @@ cp .env.example apps/web/.env.local
 pnpm --filter @pos/web dev   # http://localhost:3000 -> Create an account -> Set up your company
 ```
 
-Local email confirmation is off, so a new account signs straight in. Moving to a hosted Supabase
-project later means changing the URL and keys in the env files and running `pnpm supabase db push`.
+Local email confirmation is off, so a new account signs straight in. To run on a hosted Supabase project and Vercel, follow [docs/DEPLOY.md](docs/DEPLOY.md).
 
 Checks:
 
