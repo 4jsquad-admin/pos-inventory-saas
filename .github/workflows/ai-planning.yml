@@ -1,0 +1,74 @@
+name: AI planning
+
+# Requirements and design agents for GitHub issues. Code: packages/planning.
+#
+#   ai-spec label   → spec writer drafts user stories and acceptance criteria,
+#                      domain checker tests them against the codebase's rules,
+#                      the writer revises. Posted as one comment on the issue.
+#   ai-design label → approves the spec. Architect drafts schema, RLS, API and a
+#                      build order; threat modeller attacks it; the architect revises.
+#
+# Each label is removed after the run so it can be added again to revise.
+# Skips until ANTHROPIC_API_KEY is set.
+
+on:
+  issues:
+    types: [labeled]
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: ai-planning-${{ github.event.issue.number }}
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    if: >-
+      github.event.issue.pull_request == null &&
+      (github.event.label.name == 'ai-spec' || github.event.label.name == 'ai-design')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check for the Claude API key
+        id: key
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: |
+          if [ -z "$ANTHROPIC_API_KEY" ]; then
+            echo "::notice::Skipping the planning agents: add an ANTHROPIC_API_KEY repository secret to turn them on."
+            echo "present=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/checkout@v4
+        if: steps.key.outputs.present == 'true'
+      - uses: pnpm/action-setup@v4
+        if: steps.key.outputs.present == 'true'
+      - uses: actions/setup-node@v4
+        if: steps.key.outputs.present == 'true'
+        with:
+          node-version: 22
+          cache: pnpm
+      - if: steps.key.outputs.present == 'true'
+        run: pnpm install --frozen-lockfile --filter @pos/planning...
+
+      - name: Run the ${{ github.event.label.name }} agents
+        if: steps.key.outputs.present == 'true'
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          AGENT_MODEL: ${{ vars.AGENT_MODEL }}
+          AGENT_EFFORT: ${{ vars.AGENT_EFFORT }}
+          STAGE: ${{ github.event.label.name == 'ai-spec' && 'spec' || 'design' }}
+          ISSUE: ${{ github.event.issue.number }}
+        run: pnpm --filter @pos/planning plan -- --stage "$STAGE" --issue "$ISSUE"
+
+      - name: Remove the trigger label so it can be added again
+        if: always()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          LABEL: ${{ github.event.label.name }}
+        run: gh api -X DELETE "repos/${{ github.repository }}/issues/${{ github.event.issue.number }}/labels/$LABEL" || true
