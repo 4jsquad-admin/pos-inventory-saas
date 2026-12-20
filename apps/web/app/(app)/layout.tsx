@@ -10,6 +10,7 @@ const links = [
   { href: "/deliveries", label: "Deliveries" },
   { href: "/stock", label: "Stock" },
   { href: "/menu", label: "Menu" },
+  { href: "/activity", label: "Activity" },
 ];
 
 export default function AppLayout({ children }: { children: ReactNode }) {
