@@ -16,13 +16,17 @@ The plan this code follows: [Cafe POS and inventory MVP plan](https://claude.ai/
 | `apps/web` | Next.js back office and owner dashboard. |
 | `apps/pos` | React Native (Expo) counter app, scaffolded in the outlet phase. |
 | `supabase/migrations` | Postgres schema. Every tenant row has `organization_id`, enforced by row-level security. |
-| `supabase/tests` | Checks that tenants are isolated, stock only changes through movements, and signup and invites are safe. |
+| `supabase/tests` | Checks tenant isolation, signup and invites, and the stock engine (FIFO, roles, oversell, short deliveries, expiry). |
 
 ## Conventions
 
 - Money is stored in centavos as integers (`price: 9500` is PHP 95.00).
 - Calendar dates are `YYYY-MM-DD` in the outlet's local time zone (default `Asia/Manila`).
 - Stock never changes directly: every change is a row in `stock_movements`, which updates its batch.
+  Clients change stock only through database functions that check the user's role and pick batches
+  first-expiring-first: `receive_supplier_stock`, `record_production`, `dispatch_transfer`,
+  `receive_transfer`, `record_stock_out` (sell, waste, issue, adjust) and `record_batch_waste`.
+  Read stock from the `stock_on_hand` and `batch_expiry_status` views.
 - Child rows reference parents by `(organization_id, id)`, so data can't point across tenants.
 
 ## Getting started
@@ -57,5 +61,5 @@ Copy `.env.example` to `.env` for local settings. Never commit `.env`.
 ## Next steps
 
 1. Team screen: invite users by email with a role (the database side is done).
-2. Commissary hub: supplier receipts, recipes with expected yield, production runs, outlet orders, dispatch and receiving.
+2. Commissary hub screens on top of the stock engine; recipes with expected yield; outlet next-day orders; dispute resolution for short deliveries.
 3. Customer accounts: sales orders, delivery receipts, invoices, payments, consignment counts, aging.
