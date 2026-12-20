@@ -21,7 +21,7 @@ interface Entry {
 
 // The "What" filter: each choice covers one or more kinds of record.
 const KINDS: Record<string, { label: string; entities: string[] }> = {
-  sales: { label: "Sales and voids", entities: ["sale"] },
+  sales: { label: "Sales, voids and day closings", entities: ["sale", "day_close"] },
   prices: { label: "Menu prices", entities: ["menu_price"] },
   rules: { label: "Discount rules", entities: ["discount_rule"] },
   items: { label: "Items", entities: ["item"] },
@@ -32,6 +32,7 @@ const KINDS: Record<string, { label: string; entities: string[] }> = {
 
 const ENTITY_NAMES: Record<string, string> = {
   sale: "Sale",
+  day_close: "Day close",
   menu_price: "Price",
   discount_rule: "Discount rule",
   item: "Item",
@@ -51,6 +52,7 @@ const ACTIONS: Record<string, { label: string; tone: "bad" | "warn" | "ok" | "in
   delete: { label: "Deleted", tone: "bad" },
   sell: { label: "Sold", tone: "ok" },
   void: { label: "Voided", tone: "bad" },
+  reopen: { label: "Reopened", tone: "warn" },
   dispatch: { label: "Dispatched", tone: "info" },
   receive: { label: "Received", tone: "ok" },
   accept: { label: "Joined", tone: "ok" },
@@ -112,7 +114,12 @@ function describe(e: Entry): string {
       .join("; ");
   }
   if (e.action === "sell") return `Total ${pesoOf(d.total_centavos)}${d.discount_centavos ? `, discount ${pesoOf(d.discount_centavos)}` : ""}`;
-  if (e.action === "void") return d.reason ? `Reason: ${String(d.reason)}` : "";
+  if (e.action === "void" || e.action === "reopen") return d.reason ? `Reason: ${String(d.reason)}` : "";
+  if (e.entity === "day_close" && d.new) {
+    const r = d.new as Record<string, unknown>;
+    const diff = Number(r.difference_centavos ?? 0);
+    return `Counted ${pesoOf(r.counted_cash_centavos)}, ${diff === 0 ? "balanced" : `${diff < 0 ? "short" : "over"} ${pesoOf(Math.abs(diff))}`}${r.note ? ` (${String(r.note)})` : ""}`;
+  }
   if (e.action === "receive" && e.entity === "transfer") return d.short ? "Some items arrived short" : "Everything arrived";
   if (e.entity === "stock") return d.reason ? `Reason: ${String(d.reason)}` : "";
   if (e.entity === "menu_price") {
@@ -214,7 +221,7 @@ export default async function ActivityPage({
         </thead>
         <tbody>
           {entries.map((e) => {
-            const a = ACTIONS[e.action] ?? { label: e.action, tone: "info" as const };
+            const a = e.entity === "day_close" && e.action === "create" ? { label: "Closed day", tone: "info" as const } : (ACTIONS[e.action] ?? { label: e.action, tone: "info" as const });
             return (
               <tr key={e.id}>
                 <td style={{ ...cell, whiteSpace: "nowrap" }}>{when(e.created_at)}</td>

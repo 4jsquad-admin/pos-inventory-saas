@@ -5,6 +5,7 @@ const links = [
   { href: "/", label: "Home" },
   { href: "/pos", label: "POS" },
   { href: "/sales", label: "Sales" },
+  { href: "/close", label: "Close day" },
   { href: "/items", label: "Items" },
   { href: "/commissary", label: "Commissary" },
   { href: "/deliveries", label: "Deliveries" },
