@@ -1,6 +1,6 @@
 import { revalidatePath } from "next/cache";
 import { back, centavos, num, orgContext, peso, qty, text } from "../../../lib/org";
-import { button, cell, field, Flash, input, ListFilter, paginate, Pager, row, table, withQuery } from "../../ui";
+import { button, cell, field, Flash, formActions, formBox, input, ListFilter, Pager, paginate, row, table, withQuery } from "../../ui";
 
 export const dynamic = "force-dynamic";
 
@@ -85,7 +85,8 @@ export default async function ItemsPage({
       <Pager {...view} href={(n) => withQuery("/items", { q, category, page: n })} />
 
       <h2>Add an item</h2>
-      <form action={addItem} style={row}>
+      <form action={addItem} style={formBox}>
+        <div style={row}>
         <label style={field}>
           Name
           <input style={input} name="name" required />
@@ -119,7 +120,8 @@ export default async function ItemsPage({
           Par level
           <input style={input} name="par_level" inputMode="decimal" size={5} />
         </label>
-        <button style={button}>Add item</button>
+        </div>
+        <div style={formActions}><button style={button}>Add item</button></div>
       </form>
     </main>
   );

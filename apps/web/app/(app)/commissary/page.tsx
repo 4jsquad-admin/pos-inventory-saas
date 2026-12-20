@@ -1,7 +1,7 @@
 import { revalidatePath } from "next/cache";
 import { back, centavos, num, orgContext, peso, qty, text } from "../../../lib/org";
 import { expiryLabel, friendly, stockAt } from "../../../lib/stock";
-import { actions, Badge, button, cell, field, Flash, input, row, table } from "../../ui";
+import { Badge, button, cell, field, Flash, formActions, formBox, input, row, table } from "../../ui";
 
 export const dynamic = "force-dynamic";
 const PATH = "/commissary";
@@ -162,18 +162,20 @@ export default async function CommissaryPage({ searchParams }: { searchParams: P
       ) : null}
 
       <h2>Receive a supplier delivery</h2>
-      <form action={receive} style={row}>
+      <form action={receive} style={formBox}>
         <input type="hidden" name="location" value={commissary.id} />
+        <div style={row}>
         <label style={field}>Item<select style={input} name="item" required>{itemOptions((i) => i.type !== "menu")}</select></label>
         <label style={field}>Quantity<input style={input} name="qty" inputMode="decimal" size={6} required /></label>
         <label style={field}>Unit cost (PHP)<input style={input} name="unit_cost" inputMode="decimal" size={7} /></label>
         <label style={field}>Use by<input style={input} name="expiry" type="date" /></label>
         <label style={field}>Note<input style={input} name="note" placeholder="Supplier, invoice no." /></label>
-        <button style={button}>Receive</button>
+        </div>
+        <div style={formActions}><button style={button}>Receive</button></div>
       </form>
 
       <h2>Record production</h2>
-      <form action={produce}>
+      <form action={produce} style={formBox}>
         <input type="hidden" name="location" value={commissary.id} />
         <div style={row}>
           <label style={field}>Made<select style={input} name="item" required>{itemOptions((i) => i.type === "finished" || i.type === "menu")}</select></label>
@@ -189,14 +191,14 @@ export default async function CommissaryPage({ searchParams }: { searchParams: P
             <input style={input} name={`input_qty_${i}`} inputMode="decimal" size={6} placeholder="Qty" />
           </div>
         ))}
-        <div style={actions}><button style={button}>Record production</button></div>
+        <div style={formActions}><button style={button}>Record production</button></div>
       </form>
 
       <h2>Dispatch to an outlet</h2>
       {outlets.length === 0 ? (
         <p>Add an outlet first.</p>
       ) : (
-        <form action={dispatch}>
+        <form action={dispatch} style={formBox}>
           <input type="hidden" name="location" value={commissary.id} />
           <div style={row}>
             <label style={field}>To<select style={input} name="to" required>{outlets.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}</select></label>
@@ -212,7 +214,7 @@ export default async function CommissaryPage({ searchParams }: { searchParams: P
               <input style={input} name={`qty_${i}`} inputMode="decimal" size={6} placeholder="Qty" />
             </div>
           ))}
-          <div style={actions}><button style={button}>Dispatch</button></div>
+          <div style={formActions}><button style={button}>Dispatch</button></div>
         </form>
       )}
     </main>

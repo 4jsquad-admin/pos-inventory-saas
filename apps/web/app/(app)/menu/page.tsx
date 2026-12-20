@@ -3,7 +3,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { centavos, num, orgContext, peso, text } from "../../../lib/org";
 import { friendly } from "../../../lib/stock";
-import { actions, Badge, button, cell, Flash, input, ListFilter, paginate, Pager, row, table, withQuery } from "../../ui";
+import { actionCell, actions, Badge, button, cell, Flash, formActions, formBox, input, ListFilter, Pager, paginate, row, table, tableActions, withQuery } from "../../ui";
 import { tagLabel, type MenuTag } from "../pos/types";
 import { Modal } from "../../Modal";
 
@@ -363,7 +363,7 @@ export default async function MenuPage({
                               <input type="checkbox" name={t} defaultChecked={i.tags.includes(t)} /> {tagLabel[t].icon}
                             </label>
                           ))}
-                          <button style={{ ...button, padding: "2px 8px", fontSize: 13 }}>Set</button>
+                          <button style={{ ...button, padding: "4px 10px", fontSize: 14 }}>Set</button>
                         </form>
                       ) : (
                         i.tags.map((t) => tagLabel[t].icon).join(" ")
@@ -382,14 +382,14 @@ export default async function MenuPage({
                   <td style={cell}>
                     <input form={formId} type="checkbox" name="available" defaultChecked={p ? p.is_available : true} disabled={!canEdit} />
                   </td>
-                  <td style={cell}>
+                  <td style={actionCell}>
                     {canEdit ? (
                       <form id={formId} action={savePrice}>
                         <input type="hidden" name="location" value={outlet.id} />
                         {keepFields}
                         <input type="hidden" name="item" value={i.id} />
                         {p ? <input type="hidden" name="was" value={p.variant} /> : null}
-                        <button style={{ ...button, padding: "6px 12px" }}>{isNew ? "Add" : "Save"}</button>
+                        <button style={button}>{isNew ? "Add" : "Save"}</button>
                       </form>
                     ) : null}
                   </td>
@@ -401,10 +401,11 @@ export default async function MenuPage({
       </table>
       <Pager {...view} href={pageHref} />
       {canEdit ? (
-        <form action={savePrice} style={{ ...row, marginBottom: 16 }}>
+        <form action={savePrice} style={formBox}>
           <input type="hidden" name="location" value={outlet.id} />
           {keepFields}
-          <strong style={{ alignSelf: "center" }}>Add a size or price:</strong>
+          <strong>Add a size or price</strong>
+          <div style={row}>
           <select style={input} name="item" required defaultValue="">
             <option value="" disabled>Item</option>
             {filtered.map((i) => <option key={i.id} value={i.id}>{i.name}</option>)}
@@ -412,8 +413,9 @@ export default async function MenuPage({
           <input style={input} name="variant" placeholder="Size, e.g. 12oz" size={10} />
           <input style={input} name="price" inputMode="decimal" placeholder="Price" size={7} required />
           <input style={input} name="floor" inputMode="decimal" placeholder="Lowest" size={7} />
+          </div>
           <input type="hidden" name="available" value="on" />
-          <button style={button}>Add</button>
+          <div style={formActions}><button style={button}>Add</button></div>
         </form>
       ) : null}
       <p style={{ color: "#555", fontSize: 13 }}>
@@ -438,9 +440,9 @@ export default async function MenuPage({
               <td style={cell}>{r.percent}% off</td>
               <td style={cell}>{r.location_id ? outlet.name : "All outlets"}</td>
               <td style={cell}>{r.is_active ? <Badge tone="ok">On</Badge> : <Badge tone="info">Off</Badge>}</td>
-              <td style={cell}>
+              <td style={actionCell}>
                 {canEdit ? (
-                  <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+                  <div style={actions}>
                   <Link href={ruleHref(r.id)} scroll={false} style={{ ...button, textDecoration: "none" }}>Edit</Link>
                   <form action={toggleRule}>
                     <input type="hidden" name="location" value={outlet.id} />
@@ -458,7 +460,7 @@ export default async function MenuPage({
         </tbody>
       </table>
       {canEdit ? (
-        <div style={actions}>
+        <div style={tableActions}>
           <Link href={ruleHref()} scroll={false} style={{ ...button, textDecoration: "none", display: "inline-block" }}>
             + Add a rule
           </Link>
