@@ -3,7 +3,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { num, orgContext, peso, qty, text } from "../../../lib/org";
 import { expiryLabel, friendly, stockAt } from "../../../lib/stock";
-import { Badge, button, cell, Flash, input, row, table } from "../../ui";
+import { actionCell, actions, Badge, button, cell, Flash, input, row, table } from "../../ui";
 
 export const dynamic = "force-dynamic";
 
@@ -88,8 +88,8 @@ export default async function StockPage({
               <td style={cell}>{b.made_date}</td>
               <td style={cell}>{b.expiry_date ?? ""}</td>
               <td style={cell}><Badge tone={expiryLabel[b.status].tone}>{expiryLabel[b.status].text}</Badge></td>
-              <td style={cell}>
-                <form action={waste} style={row}>
+              <td style={actionCell}>
+                <form action={waste} style={actions}>
                   <input type="hidden" name="location" value={location.id} />
                   <input type="hidden" name="batch" value={b.batch_id} />
                   <input style={input} name="qty" inputMode="decimal" size={4} defaultValue={b.status === "expired" ? String(b.qty_remaining) : ""} />

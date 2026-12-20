@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { AppToaster } from "./Toasts";
 
 export const metadata = {
   title: "POS and inventory",
@@ -18,7 +19,10 @@ export default function RootLayout({ children }: { children: ReactNode }) {
       <head>
         <style>{theme}</style>
       </head>
-      <body style={{ fontFamily: "system-ui, sans-serif", margin: 0, padding: 24, color: "#111" }}>{children}</body>
+      <body style={{ fontFamily: "system-ui, sans-serif", margin: 0, padding: 24, color: "#111" }}>
+        {children}
+        <AppToaster />
+      </body>
     </html>
   );
 }

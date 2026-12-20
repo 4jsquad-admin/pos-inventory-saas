@@ -3,7 +3,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { orgContext, peso, qty, text } from "../../../lib/org";
 import { friendly, stockAt } from "../../../lib/stock";
-import { Badge, button, cell, Flash, input, paginate, Pager, row, table, withQuery } from "../../ui";
+import { actionCell, actions, Badge, button, cell, Flash, input, Pager, paginate, row, table, withQuery } from "../../ui";
 import { methodLabel, type PaymentMethod } from "../pos/types";
 
 export const dynamic = "force-dynamic";
@@ -157,9 +157,9 @@ export default async function SalesPage({
               <td style={cell}>
                 {s.status === "voided" ? <Badge tone="bad">Voided: {s.void_reason}</Badge> : <Badge tone="ok">Paid</Badge>}
               </td>
-              <td style={cell}>
+              <td style={actionCell}>
                 {canVoid && s.status === "completed" && date === manilaToday() ? (
-                  <form action={voidSale} style={row}>
+                  <form action={voidSale} style={actions}>
                     <input type="hidden" name="location" value={outlet.id} />
                     <input type="hidden" name="date" value={date} />
                     <input type="hidden" name="sale" value={s.id} />

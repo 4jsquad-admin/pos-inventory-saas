@@ -1,10 +1,21 @@
 import type { CSSProperties, ReactNode } from "react";
+import { Suspense } from "react";
+import { FlashToast } from "./Toasts";
 
 export const field: CSSProperties = { display: "grid", gap: 4, marginBottom: 12 };
-export const input: CSSProperties = { padding: 8, fontSize: 16, border: "1px solid #bbb", borderRadius: 6 };
+// Fixed heights so text boxes, date pickers, drop-downs, buttons and button-style links line up.
+export const input: CSSProperties = { padding: "0 8px", height: 40, boxSizing: "border-box", fontFamily: "inherit", fontSize: 16, border: "1px solid #bbb", borderRadius: 6 };
 export const button: CSSProperties = {
-  padding: "10px 16px",
+  display: "inline-block",
+  verticalAlign: "middle",
+  textAlign: "center",
+  height: 40,
+  boxSizing: "border-box",
+  padding: "0 16px",
   fontSize: 16,
+  lineHeight: "38px",
+  fontFamily: "inherit",
+  whiteSpace: "nowrap",
   borderRadius: 6,
   border: 0,
   background: "#111",
@@ -28,12 +39,28 @@ export function ErrorText({ message }: { message: string | null }) {
 export const table: CSSProperties = { borderCollapse: "collapse", width: "100%", margin: "8px 0 24px" };
 export const cell: CSSProperties = { borderBottom: "1px solid #eee", padding: "6px 8px", textAlign: "left" };
 export const row: CSSProperties = { display: "flex", gap: 8, flexWrap: "wrap", alignItems: "end" };
+/**
+ * Layout for every form and its buttons. A form is only as wide as its fields, and its buttons sit
+ * in a row right under them, flush with their right edge. Under a full-width table the same row
+ * lines up with the table's right edge, as do the buttons in a table's last column.
+ */
+export const formBox: CSSProperties = { display: "grid", gap: 4, width: "fit-content", maxWidth: "100%", marginBottom: 24 };
+export const actions: CSSProperties = { display: "flex", justifyContent: "flex-end", alignItems: "center", gap: 8, flexWrap: "wrap" };
+export const tableActions: CSSProperties = { ...actions, margin: "-12px 0 24px" };
+export const formActions: CSSProperties = { ...actions, marginTop: 12 };
+/** A row of labelled fields that ends a form: drops the fields' own bottom margin so every form's button sits the same distance below. */
+export const lastRow: CSSProperties = { display: "flex", gap: 8, flexWrap: "wrap", alignItems: "end", marginBottom: -12 };
+export const actionCell: CSSProperties = { borderBottom: "1px solid #eee", padding: "6px 0 6px 8px", textAlign: "right" };
 
 /** Shows ?error= or ?ok= messages that server actions redirect back with. */
+/** A page's save or error message, shown as a toast. */
 export function Flash({ error, ok }: { error?: string; ok?: string }) {
-  if (error) return <p style={{ background: "#fde8ea", color: "#b00020", padding: 10, borderRadius: 6 }}>{error}</p>;
-  if (ok) return <p style={{ background: "#e6f4ea", color: "#1e6b34", padding: 10, borderRadius: 6 }}>{ok}</p>;
-  return null;
+  if (!error && !ok) return null;
+  return (
+    <Suspense fallback={null}>
+      <FlashToast error={error} ok={ok} />
+    </Suspense>
+  );
 }
 
 export function Badge({ tone, children }: { tone: "bad" | "warn" | "ok" | "info"; children: ReactNode }) {
