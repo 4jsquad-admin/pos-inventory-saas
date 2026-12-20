@@ -1,0 +1,86 @@
+name: AI test writer
+
+# Adds missing tests to a pull request: domain rules, API routes and RLS checks.
+# Instructions: .github/agents/test-writer.md
+#
+# Add the "ai-tests" label to a PR to run it; the label is removed afterwards so it
+# can be added again. It commits only test files to the PR branch, and only on
+# branches in this repository (never forks). Skips until ANTHROPIC_API_KEY is set.
+
+on:
+  pull_request:
+    types: [labeled]
+
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+  actions: read
+  id-token: write # lets the action use the Claude GitHub App token, so its push re-runs CI
+
+concurrency:
+  group: ai-test-writer-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+
+jobs:
+  write-tests:
+    if: >-
+      github.event.label.name == 'ai-tests' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Check for the Claude API key
+        id: key
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: |
+          if [ -z "$ANTHROPIC_API_KEY" ]; then
+            echo "::notice::Skipping the test writer: add an ANTHROPIC_API_KEY repository secret to turn it on."
+            echo "present=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/checkout@v4
+        if: steps.key.outputs.present == 'true'
+        with:
+          ref: ${{ github.event.pull_request.head.ref }}
+          fetch-depth: 0
+      - uses: pnpm/action-setup@v4
+        if: steps.key.outputs.present == 'true'
+      - uses: actions/setup-node@v4
+        if: steps.key.outputs.present == 'true'
+        with:
+          node-version: 22
+          cache: pnpm
+      - name: Install dependencies and Postgres path
+        if: steps.key.outputs.present == 'true'
+        run: |
+          pnpm install --frozen-lockfile
+          echo "PG_BIN=$(ls -d /usr/lib/postgresql/*/bin | tail -1)" >> "$GITHUB_ENV"
+          git config --global user.name "claude[bot]"
+          git config --global user.email "41898282+claude[bot]@users.noreply.github.com"
+
+      - name: Write tests
+        if: steps.key.outputs.present == 'true'
+        uses: anthropics/claude-code-action@v1
+        with:
+          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          prompt: |
+            You are the test writer agent for this repository. Follow .github/agents/test-writer.md exactly.
+
+            Repository: ${{ github.repository }}
+            Pull request: #${{ github.event.pull_request.number }}
+            Base branch: ${{ github.event.pull_request.base.ref }}
+            PR branch (checked out): ${{ github.event.pull_request.head.ref }}
+          claude_args: >-
+            --model ${{ vars.AGENT_MODEL || 'claude-opus-5-5' }}
+            --max-turns 80
+            --allowedTools "Edit,MultiEdit,Write,Read,Glob,Grep,LS,Bash(pnpm:*),Bash(git:*),Bash(gh pr view:*),Bash(gh pr diff:*),Bash(gh pr comment:*)"
+
+      - name: Remove the ai-tests label so it can be added again
+        if: always()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh api -X DELETE "repos/${{ github.repository }}/issues/${{ github.event.pull_request.number }}/labels/ai-tests" || true
