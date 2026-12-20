@@ -1,6 +1,6 @@
 import { revalidatePath } from "next/cache";
 import { back, centavos, num, orgContext, peso, qty, text } from "../../../lib/org";
-import { button, cell, field, Flash, input, row, table } from "../../ui";
+import { button, cell, field, Flash, input, ListFilter, paginate, Pager, row, table, withQuery } from "../../ui";
 
 export const dynamic = "force-dynamic";
 
@@ -32,13 +32,25 @@ async function addItem(form: FormData) {
   back("/items", "ok", `Added ${text(form, "name")}.`);
 }
 
-export default async function ItemsPage({ searchParams }: { searchParams: Promise<{ error?: string; ok?: string }> }) {
+export default async function ItemsPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ error?: string; ok?: string; q?: string; category?: string; page?: string }>;
+}) {
   const { items } = await orgContext();
-  const { error, ok } = await searchParams;
+  const { error, ok, q, category, page } = await searchParams;
+  const categories = [...new Set(items.map((i) => i.category).filter((c): c is string => !!c))].sort();
+  const term = (q ?? "").trim().toLowerCase();
+  const view = paginate(
+    items.filter((i) => (!term || i.name.toLowerCase().includes(term)) && (!category || i.category === category)),
+    page,
+    25,
+  );
   return (
     <main>
       <h1>Items</h1>
       <Flash error={error} ok={ok} />
+      <ListFilter path="/items" q={q} category={category} categories={categories} />
       <table style={table}>
         <thead>
           <tr>
@@ -50,7 +62,7 @@ export default async function ItemsPage({ searchParams }: { searchParams: Promis
           </tr>
         </thead>
         <tbody>
-          {items.map((i) => (
+          {view.rows.map((i) => (
             <tr key={i.id}>
               <td style={cell}>{i.name}</td>
               <td style={cell}>{i.type}</td>
@@ -70,6 +82,7 @@ export default async function ItemsPage({ searchParams }: { searchParams: Promis
           ) : null}
         </tbody>
       </table>
+      <Pager {...view} href={(n) => withQuery("/items", { q, category, page: n })} />
 
       <h2>Add an item</h2>
       <form action={addItem} style={row}>
