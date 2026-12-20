@@ -22,6 +22,7 @@ interface SaleRow {
 
 interface DayRow {
   item_id: string;
+  variant: string;
   qty_sold: number;
   qty_discounted: number | null;
   gross_centavos: number;
@@ -65,9 +66,10 @@ export default async function SalesPage({
       .returns<SaleRow[]>(),
     supabase
       .from("daily_item_sales")
-      .select("item_id, qty_sold, qty_discounted, gross_centavos, discount_centavos, net_centavos, cost_centavos")
+      .select("item_id, variant, qty_sold, qty_discounted, gross_centavos, discount_centavos, net_centavos, cost_centavos")
       .eq("location_id", outlet.id)
       .eq("business_date", date)
+      .order("net_centavos", { ascending: false })
       .returns<DayRow[]>(),
     stockAt(supabase, outlet.id),
   ]);
@@ -115,8 +117,11 @@ export default async function SalesPage({
         </thead>
         <tbody>
           {(days ?? []).map((d) => (
-            <tr key={d.item_id}>
-              <td style={cell}>{item.get(d.item_id)?.name}</td>
+            <tr key={`${d.item_id}|${d.variant}`}>
+              <td style={cell}>
+                {item.get(d.item_id)?.name}
+                {d.variant ? <span style={{ color: "#666" }}> · {d.variant}</span> : null}
+              </td>
               <td style={cell}>{qty(d.qty_sold)}</td>
               <td style={cell}>{qty(d.qty_discounted ?? 0)}</td>
               <td style={cell}>{peso(Number(d.net_centavos))}</td>

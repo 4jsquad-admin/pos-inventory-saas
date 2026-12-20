@@ -3,19 +3,32 @@
 -- discount can't be typed in at the counter and every peso is traceable to a rule.
 -- Receipts are numbered per outlet as "order slips" until the BIR receipt rules are settled.
 
+-- Menu attributes on items ------------------------------------------------------------------
+
+alter table public.items
+  -- Badges on the till and menu, e.g. a cafe's "Crowd's Favorite" and "Must Try!".
+  add column tags text[] not null default '{}'
+    check (tags <@ array['crowd_favorite', 'must_try', 'best_with_oatmilk']::text[]),
+  -- An add-on is an extra sold with another item (oat milk, extra shot, chicken on a salad).
+  add column is_addon boolean not null default false,
+  -- The categories an add-on is offered with; empty means every category.
+  add column addon_for text[] not null default '{}';
+
 -- Menu prices per outlet ------------------------------------------------------------------
 
 create table public.menu_prices (
   organization_id uuid not null,
   location_id uuid not null,
   item_id uuid not null,
+  -- Size or other variant with its own price, e.g. '12oz' or '16oz'; '' when there is one price.
+  variant text not null default '',
   price_centavos bigint not null check (price_centavos >= 0),
   -- Discounts never take the price below this.
   price_floor_centavos bigint not null default 0 check (price_floor_centavos >= 0),
   is_available boolean not null default true,
   sort_order integer not null default 0,
   updated_at timestamptz not null default now(),
-  primary key (organization_id, location_id, item_id),
+  primary key (organization_id, location_id, item_id, variant),
   foreign key (organization_id, location_id) references public.locations(organization_id, id) on delete cascade,
   foreign key (organization_id, item_id) references public.items(organization_id, id) on delete cascade,
   check (price_floor_centavos <= price_centavos)
@@ -84,6 +97,7 @@ create table public.sale_lines (
   organization_id uuid not null,
   sale_id uuid not null,
   item_id uuid not null,
+  variant text not null default '',
   batch_id uuid,
   qty numeric(12,3) not null check (qty > 0),
   list_price_centavos bigint not null check (list_price_centavos >= 0),
@@ -122,7 +136,7 @@ $$;
 -- Same rules as discountedPrice() in packages/domain: the biggest matching discount wins,
 -- expired stock gets no discount (it can't be sold), and the price never drops below the floor.
 create function public.unit_price(
-  p_org uuid, p_location uuid, p_item uuid, p_expiry date, p_local timestamp
+  p_org uuid, p_location uuid, p_item uuid, p_variant text, p_expiry date, p_local timestamp
 ) returns table (list_price bigint, price bigint, rule_id uuid, percent integer)
 language plpgsql stable security definer set search_path = public as $$
 declare
@@ -136,9 +150,10 @@ declare
   raw numeric;
 begin
   select * into mp from menu_prices m
-   where m.organization_id = p_org and m.location_id = p_location and m.item_id = p_item;
+   where m.organization_id = p_org and m.location_id = p_location and m.item_id = p_item
+     and m.variant = coalesce(p_variant, '');
   if not found then
-    raise exception 'This item has no price at this outlet' using errcode = '22023';
+    raise exception 'This item or size has no price at this outlet' using errcode = '22023';
   end if;
   select i.category into cat from items i where i.id = p_item;
   select l.closing_time into closing from locations l where l.id = p_location;
@@ -214,17 +229,18 @@ language sql stable security definer set search_path = public as $$
   select type <> 'menu' from items where id = p_item;
 $$;
 
--- Checks a cart and merges repeated items. p_lines: [{"item_id": "...", "qty": 2}, ...]
-create function public.cart_lines(p_lines jsonb) returns table (item_id uuid, qty numeric)
+-- Checks a cart and merges repeated items of the same size.
+-- p_lines: [{"item_id": "...", "variant": "16oz", "qty": 2}, ...]; variant may be left out.
+create function public.cart_lines(p_lines jsonb) returns table (item_id uuid, variant text, qty numeric)
 language plpgsql immutable as $$
 begin
   if jsonb_typeof(p_lines) is distinct from 'array' or jsonb_array_length(p_lines) = 0 then
     raise exception 'The cart is empty' using errcode = '22023';
   end if;
   return query
-    select (l ->> 'item_id')::uuid, sum((l ->> 'qty')::numeric)
+    select (l ->> 'item_id')::uuid, coalesce(l ->> 'variant', ''), sum((l ->> 'qty')::numeric)
       from jsonb_array_elements(p_lines) l
-     group by 1;
+     group by 1, 2;
   if exists (select 1 from jsonb_array_elements(p_lines) l where coalesce((l ->> 'qty')::numeric, 0) <= 0) then
     raise exception 'Quantity must be more than zero' using errcode = '22023';
   end if;
@@ -251,9 +267,9 @@ begin
       slices := jsonb_build_array(jsonb_build_object('qty', c.qty));
     end if;
     for s in select * from jsonb_to_recordset(slices) as x(batch_id uuid, qty numeric, expiry_date date) loop
-      select * into p from public.unit_price(org, p_location, c.item_id, s.expiry_date, local_now);
+      select * into p from public.unit_price(org, p_location, c.item_id, c.variant, s.expiry_date, local_now);
       lines := lines || jsonb_build_object(
-        'item_id', c.item_id, 'qty', s.qty, 'expiry_date', s.expiry_date,
+        'item_id', c.item_id, 'variant', c.variant, 'qty', s.qty, 'expiry_date', s.expiry_date,
         'list_price_centavos', p.list_price, 'unit_price_centavos', p.price,
         'discount_percent', p.percent, 'discount_rule_id', p.rule_id,
         'line_total_centavos', round(s.qty * p.price));
@@ -306,7 +322,8 @@ begin
 
   for c in select * from public.cart_lines(p_lines) loop
     if not coalesce((select is_available from menu_prices
-                      where organization_id = org and location_id = p_location and item_id = c.item_id), true) then
+                      where organization_id = org and location_id = p_location and item_id = c.item_id
+                        and variant = c.variant), true) then
       raise exception 'An item in the cart is not available today' using errcode = '22023';
     end if;
     if public.item_holds_stock(c.item_id) then
@@ -318,9 +335,9 @@ begin
     end if;
     for s in select * from jsonb_to_recordset(slices)
                         as x(batch_id uuid, qty numeric, unit_cost_centavos bigint, expiry_date date) loop
-      select * into p from public.unit_price(org, p_location, c.item_id, s.expiry_date, local_now);
+      select * into p from public.unit_price(org, p_location, c.item_id, c.variant, s.expiry_date, local_now);
       line_rows := line_rows || jsonb_build_object(
-        'item_id', c.item_id, 'batch_id', s.batch_id, 'qty', s.qty, 'list', p.list_price, 'price', p.price,
+        'item_id', c.item_id, 'variant', c.variant, 'batch_id', s.batch_id, 'qty', s.qty, 'list', p.list_price, 'price', p.price,
         'rule', p.rule_id, 'percent', p.percent, 'total', round(s.qty * p.price),
         'cost', s.unit_cost_centavos, 'expiry', s.expiry_date);
       subtotal := subtotal + round(s.qty * p.list_price);
@@ -352,9 +369,9 @@ begin
             cash + other, cash + other - total, p_client_ref, p_note, auth.uid());
 
   for l in select * from jsonb_array_elements(line_rows) loop
-    insert into sale_lines(organization_id, sale_id, item_id, batch_id, qty, list_price_centavos, unit_price_centavos,
+    insert into sale_lines(organization_id, sale_id, item_id, variant, batch_id, qty, list_price_centavos, unit_price_centavos,
                            discount_rule_id, discount_percent, line_total_centavos, unit_cost_centavos, expiry_date)
-      values (org, sale_id, (l ->> 'item_id')::uuid, (l ->> 'batch_id')::uuid, (l ->> 'qty')::numeric,
+      values (org, sale_id, (l ->> 'item_id')::uuid, l ->> 'variant', (l ->> 'batch_id')::uuid, (l ->> 'qty')::numeric,
               (l ->> 'list')::bigint, (l ->> 'price')::bigint, (l ->> 'rule')::uuid, (l ->> 'percent')::integer,
               (l ->> 'total')::bigint, coalesce((l ->> 'cost')::bigint, 0), (l ->> 'expiry')::date);
   end loop;
@@ -402,10 +419,12 @@ begin
 end;
 $$;
 
--- The till's menu: each available item at an outlet with its price, how many can be sold,
--- and how many are on a near-expiry deal right now (and at what price).
+-- The till's menu: each available item at an outlet with its sizes and prices, tags, whether
+-- it is an add-on, how many can be sold, and how many are on a near-expiry deal right now.
+-- Deals are priced on the item's cheapest size.
 create function public.pos_menu(p_location uuid)
 returns table (item_id uuid, name text, category text, unit text, holds_stock boolean,
+               tags text[], is_addon boolean, addon_for text[], variants jsonb,
                list_price_centavos bigint, qty_available numeric, deal_qty numeric,
                deal_price_centavos bigint, deal_percent integer)
 language plpgsql stable security definer set search_path = public as $$
@@ -416,29 +435,40 @@ declare
 begin
   perform public.assert_role(org, array['owner', 'admin', 'outlet_manager', 'cashier', 'sales']);
   return query
-  with stock as (
+  with menu as (
+    select m.item_id,
+           jsonb_agg(jsonb_build_object('variant', m.variant, 'price_centavos', m.price_centavos)
+                     order by m.price_centavos, m.variant) as variants,
+           min(m.price_centavos) as min_price,
+           (array_agg(m.variant order by m.price_centavos, m.variant))[1] as base_variant,
+           min(m.sort_order) as sort_order
+      from menu_prices m
+     where m.organization_id = org and m.location_id = p_location and m.is_available
+     group by m.item_id
+  ), stock as (
     select b.item_id, b.expiry_date, sum(b.qty_remaining) as q
       from batches b
-      join menu_prices m on m.organization_id = b.organization_id and m.location_id = b.location_id
-                        and m.item_id = b.item_id
+      join menu x on x.item_id = b.item_id
      where b.organization_id = org and b.location_id = p_location and b.qty_remaining > 0
        and (b.expiry_date is null or b.expiry_date >= local_now::date)
      group by b.item_id, b.expiry_date
   ), priced as (
     select s.item_id, s.q, p.price, p.percent
       from stock s
-      cross join lateral public.unit_price(org, p_location, s.item_id, s.expiry_date, local_now) p
+      join menu x on x.item_id = s.item_id
+      cross join lateral public.unit_price(org, p_location, s.item_id, x.base_variant, s.expiry_date, local_now) p
   )
-  select i.id, i.name, i.category, i.unit, i.type <> 'menu', m.price_centavos,
+  select i.id, i.name, i.category, i.unit, i.type <> 'menu', i.tags, i.is_addon, i.addon_for,
+         x.variants, x.min_price,
          case when i.type = 'menu' then null
-              else coalesce((select sum(x.q) from priced x where x.item_id = i.id), 0) end,
-         coalesce((select sum(x.q) from priced x where x.item_id = i.id and x.percent > 0), 0),
-         (select min(x.price) from priced x where x.item_id = i.id and x.percent > 0),
-         (select max(x.percent) from priced x where x.item_id = i.id and x.percent > 0)
-    from menu_prices m
-    join items i on i.id = m.item_id and i.organization_id = m.organization_id
-   where m.organization_id = org and m.location_id = p_location and m.is_available and i.is_active
-   order by m.sort_order, i.category nulls last, i.name;
+              else coalesce((select sum(d.q) from priced d where d.item_id = i.id), 0) end,
+         coalesce((select sum(d.q) from priced d where d.item_id = i.id and d.percent > 0), 0),
+         (select min(d.price) from priced d where d.item_id = i.id and d.percent > 0),
+         (select max(d.percent) from priced d where d.item_id = i.id and d.percent > 0)
+    from menu x
+    join items i on i.id = x.item_id and i.organization_id = org
+   where i.is_active
+   order by x.sort_order, i.category nulls last, i.name;
 end;
 $$;
 
@@ -470,7 +500,7 @@ begin
 end $$;
 
 -- Internal helpers stay private; the till calls only these.
-revoke all on function public.unit_price(uuid, uuid, uuid, date, timestamp) from public;
+revoke all on function public.unit_price(uuid, uuid, uuid, text, date, timestamp) from public;
 revoke all on function public.fifo_plan(uuid, uuid, uuid, numeric, date) from public;
 do $$
 declare f text;
@@ -488,9 +518,9 @@ end $$;
 
 -- Reports ------------------------------------------------------------------------------------
 
--- Per outlet, day and item: what sold, at what discount, and the margin. Voided sales excluded.
+-- Per outlet, day, item and size: what sold, at what discount, and the margin. Voided sales excluded.
 create view public.daily_item_sales with (security_invoker = true) as
-select s.organization_id, s.location_id, s.business_date, l.item_id,
+select s.organization_id, s.location_id, s.business_date, l.item_id, l.variant,
        sum(l.qty) as qty_sold,
        sum(l.qty) filter (where l.discount_percent > 0) as qty_discounted,
        sum(round(l.qty * l.list_price_centavos)) as gross_centavos,
@@ -500,6 +530,6 @@ select s.organization_id, s.location_id, s.business_date, l.item_id,
   from public.sales s
   join public.sale_lines l on l.sale_id = s.id and l.organization_id = s.organization_id
  where s.status = 'completed'
- group by s.organization_id, s.location_id, s.business_date, l.item_id;
+ group by s.organization_id, s.location_id, s.business_date, l.item_id, l.variant;
 
 grant select on public.daily_item_sales to authenticated;

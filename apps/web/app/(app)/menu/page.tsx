@@ -4,11 +4,13 @@ import { redirect } from "next/navigation";
 import { centavos, num, orgContext, peso, text } from "../../../lib/org";
 import { friendly } from "../../../lib/stock";
 import { Badge, button, cell, Flash, input, row, table } from "../../ui";
+import { tagLabel, type MenuTag } from "../pos/types";
 
 export const dynamic = "force-dynamic";
 
 interface PriceRow {
   item_id: string;
+  variant: string;
   price_centavos: number;
   price_floor_centavos: number;
   is_available: boolean;
@@ -46,17 +48,27 @@ async function savePrice(form: FormData) {
   } catch (e) {
     goTo(location, "error", (e as Error).message);
   }
+  const item = text(form, "item");
+  const was = form.has("was") ? text(form, "was") : null;
+  const variant = text(form, "variant");
   if (price === null) {
-    const { error } = await supabase.from("menu_prices").delete().match({ location_id: location, item_id: text(form, "item") });
+    if (was === null) goTo(location, "error", "Enter a price.");
+    const { error } = await supabase.from("menu_prices").delete().match({ location_id: location, item_id: item, variant: was });
     if (error) goTo(location, "error", friendly(error));
     revalidatePath("/menu");
+    revalidatePath("/pos");
     goTo(location, "ok", "Removed from this outlet's menu.");
   }
   if ((floor ?? 0) > price) goTo(location, "error", "The lowest price can't be more than the price.");
+  if (was !== null && was !== variant) {
+    const { error } = await supabase.from("menu_prices").delete().match({ location_id: location, item_id: item, variant: was });
+    if (error) goTo(location, "error", friendly(error));
+  }
   const { error } = await supabase.from("menu_prices").upsert({
     organization_id: org.id,
     location_id: location,
-    item_id: text(form, "item"),
+    item_id: item,
+    variant,
     price_centavos: price,
     price_floor_centavos: floor ?? 0,
     is_available: form.get("available") === "on",
@@ -66,6 +78,18 @@ async function savePrice(form: FormData) {
   revalidatePath("/menu");
   revalidatePath("/pos");
   goTo(location, "ok", "Price saved.");
+}
+
+async function saveTags(form: FormData) {
+  "use server";
+  const { supabase } = await orgContext();
+  const location = text(form, "location");
+  const tags = (Object.keys(tagLabel) as MenuTag[]).filter((t) => form.get(t) === "on");
+  const { error } = await supabase.from("items").update({ tags }).eq("id", text(form, "item"));
+  if (error) goTo(location, "error", friendly(error));
+  revalidatePath("/menu");
+  revalidatePath("/pos");
+  goTo(location, "ok", "Badges saved.");
 }
 
 async function addRule(form: FormData) {
@@ -136,7 +160,12 @@ export default async function MenuPage({
   const canEdit = MANAGERS.includes(role);
 
   const [{ data: prices, error: e1 }, { data: rules, error: e2 }] = await Promise.all([
-    supabase.from("menu_prices").select("item_id, price_centavos, price_floor_centavos, is_available").eq("location_id", outlet.id).returns<PriceRow[]>(),
+    supabase
+      .from("menu_prices")
+      .select("item_id, variant, price_centavos, price_floor_centavos, is_available")
+      .eq("location_id", outlet.id)
+      .order("price_centavos")
+      .returns<PriceRow[]>(),
     supabase
       .from("discount_rules")
       .select("id, name, location_id, item_id, category, trigger_kind, hours, days, from_time, percent, is_active")
@@ -146,10 +175,14 @@ export default async function MenuPage({
   ]);
   if (e1 || e2) throw new Error((e1 ?? e2)!.message);
 
-  const price = new Map((prices ?? []).map((p) => [p.item_id, p]));
-  const sellable = items.filter((i) => i.type === "finished" || i.type === "menu");
+  const pricesOf = new Map<string, PriceRow[]>();
+  for (const p of prices ?? []) pricesOf.set(p.item_id, [...(pricesOf.get(p.item_id) ?? []), p]);
+  const sellable = items
+    .filter((i) => i.type === "finished" || i.type === "menu")
+    .sort((a, b) => (a.category ?? "").localeCompare(b.category ?? "") || a.name.localeCompare(b.name));
   const itemName = new Map(items.map((i) => [i.id, i.name]));
   const categories = [...new Set(sellable.map((i) => i.category).filter((c): c is string => !!c))].sort();
+  const tagKeys = Object.keys(tagLabel) as MenuTag[];
 
   return (
     <main>
@@ -163,43 +196,79 @@ export default async function MenuPage({
 
       <h2>Prices at {outlet.name}</h2>
       <p style={{ color: "#555" }}>
-        The lowest price is a floor: discounts never go below it. Leave the price blank and save to take an item off this outlet's menu.
+        Give each size its own row (for example 16oz and 20oz); leave Size blank when there is one price. The lowest price is a
+        floor that discounts never go below. Clear a price and save to take that size off this outlet&apos;s menu.
       </p>
       <table style={table}>
         <thead>
-          <tr>{["Item", "Cost", "Price (PHP)", "Lowest price (PHP)", "Available", ""].map((h) => <th key={h} style={cell}>{h}</th>)}</tr>
+          <tr>{["Item", "Badges", "Size", "Price (PHP)", "Lowest (PHP)", "On sale", ""].map((h) => <th key={h} style={cell}>{h}</th>)}</tr>
         </thead>
         <tbody>
-          {sellable.map((i) => {
-            const p = price.get(i.id);
-            const formId = `price-${i.id}`;
-            return (
-              <tr key={i.id}>
-                <td style={cell}>{i.name} <span style={{ color: "#888", fontSize: 13 }}>{i.category}</span></td>
-                <td style={cell}>{peso(i.cost_centavos)}</td>
-                <td style={cell}>
-                  <input form={formId} style={input} name="price" inputMode="decimal" size={7} defaultValue={p ? String(p.price_centavos / 100) : ""} disabled={!canEdit} />
-                </td>
-                <td style={cell}>
-                  <input form={formId} style={input} name="floor" inputMode="decimal" size={7} defaultValue={p && p.price_floor_centavos ? String(p.price_floor_centavos / 100) : ""} disabled={!canEdit} />
-                </td>
-                <td style={cell}>
-                  <input form={formId} type="checkbox" name="available" defaultChecked={p ? p.is_available : true} disabled={!canEdit} />
-                </td>
-                <td style={cell}>
-                  {canEdit ? (
-                    <form id={formId} action={savePrice}>
-                      <input type="hidden" name="location" value={outlet.id} />
-                      <input type="hidden" name="item" value={i.id} />
-                      <button style={button}>Save</button>
-                    </form>
-                  ) : null}
-                </td>
-              </tr>
-            );
+          {sellable.flatMap((i) => {
+            const rows: (PriceRow | null)[] = [...(pricesOf.get(i.id) ?? []), null];
+            return rows.map((p, n) => {
+              const formId = `price-${i.id}-${n}`;
+              const isNew = p === null;
+              if (isNew && n > 0 && !canEdit) return null;
+              return (
+                <tr key={formId} style={{ background: isNew && n > 0 ? "#fbfbfb" : undefined }}>
+                  <td style={cell}>
+                    {n === 0 ? (
+                      <>
+                        {i.name}
+                        {i.is_addon ? " (add-on)" : ""} <span style={{ color: "#888", fontSize: 13 }}>{i.category}</span>
+                      </>
+                    ) : null}
+                  </td>
+                  <td style={cell}>
+                    {n === 0 ? (
+                      canEdit ? (
+                        <form action={saveTags} style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap", fontSize: 13 }}>
+                          <input type="hidden" name="location" value={outlet.id} />
+                          <input type="hidden" name="item" value={i.id} />
+                          {tagKeys.map((t) => (
+                            <label key={t} title={tagLabel[t].text}>
+                              <input type="checkbox" name={t} defaultChecked={i.tags.includes(t)} /> {tagLabel[t].icon}
+                            </label>
+                          ))}
+                          <button style={{ ...button, padding: "2px 8px", fontSize: 13 }}>Set</button>
+                        </form>
+                      ) : (
+                        i.tags.map((t) => tagLabel[t].icon).join(" ")
+                      )
+                    ) : null}
+                  </td>
+                  <td style={cell}>
+                    <input form={formId} style={input} name="variant" size={5} placeholder={isNew && n > 0 ? "Add size" : ""} defaultValue={p?.variant ?? ""} disabled={!canEdit} />
+                  </td>
+                  <td style={cell}>
+                    <input form={formId} style={input} name="price" inputMode="decimal" size={6} defaultValue={p ? String(p.price_centavos / 100) : ""} disabled={!canEdit} />
+                  </td>
+                  <td style={cell}>
+                    <input form={formId} style={input} name="floor" inputMode="decimal" size={6} defaultValue={p && p.price_floor_centavos ? String(p.price_floor_centavos / 100) : ""} disabled={!canEdit} />
+                  </td>
+                  <td style={cell}>
+                    <input form={formId} type="checkbox" name="available" defaultChecked={p ? p.is_available : true} disabled={!canEdit} />
+                  </td>
+                  <td style={cell}>
+                    {canEdit ? (
+                      <form id={formId} action={savePrice}>
+                        <input type="hidden" name="location" value={outlet.id} />
+                        <input type="hidden" name="item" value={i.id} />
+                        {p ? <input type="hidden" name="was" value={p.variant} /> : null}
+                        <button style={{ ...button, padding: "6px 12px" }}>{isNew ? "Add" : "Save"}</button>
+                      </form>
+                    ) : null}
+                  </td>
+                </tr>
+              );
+            });
           })}
         </tbody>
       </table>
+      <p style={{ color: "#555", fontSize: 13 }}>
+        {tagKeys.map((t) => `${tagLabel[t].icon} ${tagLabel[t].text}`).join(" · ")}
+      </p>
 
       <h2>Near-expiry discount rules</h2>
       <p style={{ color: "#555" }}>
@@ -224,7 +293,7 @@ export default async function MenuPage({
                     <input type="hidden" name="location" value={outlet.id} />
                     <input type="hidden" name="rule" value={r.id} />
                     <input type="hidden" name="active" value={String(!r.is_active)} />
-                    <button style={{ ...button, background: r.is_active ? "#666" : "#1f4fd1" }}>{r.is_active ? "Turn off" : "Turn on"}</button>
+                    <button style={{ ...button, background: r.is_active ? "#777" : "#111" }}>{r.is_active ? "Turn off" : "Turn on"}</button>
                   </form>
                 ) : null}
               </td>

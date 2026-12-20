@@ -3,10 +3,19 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState, useTransition, type ReactNode } from "react";
 import { checkout, quoteCart } from "./actions";
-import { methodLabel, type CartLine, type MenuRow, type Payment, type PaymentMethod, type Quote, type SaleResult } from "./types";
+import {
+  methodLabel,
+  tagLabel,
+  type CartLine,
+  type MenuRow,
+  type Payment,
+  type PaymentMethod,
+  type Quote,
+  type SaleResult,
+} from "./types";
 
 const peso = (centavos: number) =>
-  `₱${(centavos / 100).toLocaleString("en-PH", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  `₱${(centavos / 100).toLocaleString("en-PH", { minimumFractionDigits: centavos % 100 ? 2 : 0, maximumFractionDigits: 2 })}`;
 
 const toCentavos = (typed: string) => {
   const n = Number(typed.replace(/[,₱\s]/g, ""));
@@ -14,22 +23,28 @@ const toCentavos = (typed: string) => {
 };
 
 const newRef = () => crypto.randomUUID();
+const keyOf = (itemId: string, variant: string) => `${itemId}|${variant}`;
+const splitKey = (key: string) => {
+  const i = key.indexOf("|");
+  return { item_id: key.slice(0, i), variant: key.slice(i + 1) };
+};
 
+const ink = "#111";
 const tile = {
   padding: 12,
-  border: "1px solid #ddd",
-  borderRadius: 10,
+  border: "1px solid #d6d6d6",
+  borderRadius: 8,
   background: "white",
   textAlign: "left" as const,
-  cursor: "pointer",
-  minHeight: 92,
+  minHeight: 96,
   display: "grid",
   gap: 4,
   alignContent: "start",
 };
 const small = { fontSize: 13, color: "#555" };
-const btn = { padding: "10px 14px", fontSize: 16, borderRadius: 8, border: "1px solid #bbb", background: "white", cursor: "pointer" };
-const primary = { ...btn, background: "#1f4fd1", color: "white", border: 0 };
+const btn = { padding: "10px 14px", fontSize: 16, borderRadius: 6, border: "1px solid #bbb", background: "white", color: ink, cursor: "pointer" };
+const primary = { ...btn, background: ink, color: "white", border: `1px solid ${ink}` };
+const sizeBtn = { ...btn, padding: "6px 8px", fontSize: 14, lineHeight: 1.2 };
 
 export function Till({ locationId, menu }: { locationId: string; menu: MenuRow[] }) {
   const router = useRouter();
@@ -46,8 +61,10 @@ export function Till({ locationId, menu }: { locationId: string; menu: MenuRow[]
   const [pending, start] = useTransition();
 
   const byId = useMemo(() => new Map(menu.map((m) => [m.item_id, m])), [menu]);
-  const categories = useMemo(() => ["All", ...new Set(menu.map((m) => m.category ?? "Other"))], [menu]);
-  const lines: CartLine[] = useMemo(() => [...cart].map(([item_id, qty]) => ({ item_id, qty })), [cart]);
+  const mains = useMemo(() => menu.filter((m) => !m.is_addon), [menu]);
+  const addons = useMemo(() => menu.filter((m) => m.is_addon), [menu]);
+  const categories = useMemo(() => ["All", ...new Set(mains.map((m) => m.category ?? "Other"))], [mains]);
+  const lines: CartLine[] = useMemo(() => [...cart].map(([key, qty]) => ({ ...splitKey(key), qty })), [cart]);
 
   // Re-price on the server whenever the cart changes, so discounts shown are the ones charged.
   useEffect(() => {
@@ -68,16 +85,20 @@ export function Till({ locationId, menu }: { locationId: string; menu: MenuRow[]
   const paid = payments.reduce((s, p) => s + p.amount_centavos, 0);
   const due = Math.max(total - paid, 0);
   const change = Math.max(paid - total, 0);
+  const countIn = (c: Map<string, number>, itemId: string) =>
+    [...c].filter(([k]) => k.startsWith(itemId + "|")).reduce((s, [, q]) => s + q, 0);
 
-  function add(itemId: string, delta: number) {
+  function add(itemId: string, variant: string, delta: number) {
     setDone(null);
     setCart((prev) => {
       const next = new Map(prev);
+      const key = keyOf(itemId, variant);
       const row = byId.get(itemId);
-      const want = (next.get(itemId) ?? 0) + delta;
-      const max = row?.qty_available ?? Infinity;
-      if (want <= 0) next.delete(itemId);
-      else next.set(itemId, Math.min(want, max));
+      const want = (next.get(key) ?? 0) + delta;
+      const other = countIn(prev, itemId) - (prev.get(key) ?? 0);
+      const max = row?.qty_available == null ? Infinity : Number(row.qty_available) - other;
+      if (want <= 0) next.delete(key);
+      else next.set(key, Math.min(want, max));
       return next;
     });
   }
@@ -116,47 +137,71 @@ export function Till({ locationId, menu }: { locationId: string; menu: MenuRow[]
     });
   }
 
-  const shown = menu.filter((m) => category === "All" || (m.category ?? "Other") === category);
+  const shown = mains.filter((m) => category === "All" || (m.category ?? "Other") === category);
+  const addonsFor = (row: MenuRow | undefined) =>
+    row && !row.is_addon ? addons.filter((a) => a.addon_for.length === 0 || a.addon_for.includes(row.category ?? "")) : [];
 
   return (
-    <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 3fr) minmax(300px, 2fr)", gap: 20, alignItems: "start" }}>
+    <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 3fr) minmax(320px, 2fr)", gap: 20, alignItems: "start" }}>
       <section>
-        <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 12 }}>
+        <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 12 }}>
           {categories.map((c) => (
-            <button key={c} style={c === category ? primary : btn} onClick={() => setCategory(c)}>
+            <button key={c} style={{ ...(c === category ? primary : btn), padding: "6px 12px", fontSize: 14 }} onClick={() => setCategory(c)}>
               {c}
             </button>
           ))}
         </div>
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(150px, 1fr))", gap: 10 }}>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(170px, 1fr))", gap: 10 }}>
           {shown.map((m) => {
-            const inCart = cart.get(m.item_id) ?? 0;
-            const soldOut = m.holds_stock && (m.qty_available ?? 0) <= inCart;
+            const inCart = countIn(cart, m.item_id);
+            const soldOut = m.holds_stock && Number(m.qty_available ?? 0) <= inCart;
+            const sized = m.variants.length > 1 || (m.variants[0]?.variant ?? "") !== "";
+            const tapToAdd = !sized && !soldOut;
             return (
-              <button
+              <div
                 key={m.item_id}
-                style={{ ...tile, opacity: soldOut ? 0.45 : 1, borderColor: inCart ? "#1f4fd1" : "#ddd" }}
-                disabled={soldOut}
-                onClick={() => add(m.item_id, 1)}
+                role={tapToAdd ? "button" : undefined}
+                tabIndex={tapToAdd ? 0 : undefined}
+                onClick={tapToAdd ? () => add(m.item_id, "", 1) : undefined}
+                onKeyDown={tapToAdd ? (e) => (e.key === "Enter" || e.key === " ") && add(m.item_id, "", 1) : undefined}
+                style={{
+                  ...tile,
+                  cursor: tapToAdd ? "pointer" : "default",
+                  opacity: soldOut ? 0.45 : 1,
+                  borderColor: inCart ? ink : "#d6d6d6",
+                  boxShadow: inCart ? `inset 0 0 0 1px ${ink}` : undefined,
+                }}
               >
-                <strong>{m.name}</strong>
-                <span>{peso(m.list_price_centavos)}</span>
+                <strong style={{ fontWeight: 600 }}>{m.name}</strong>
+                {m.tags.length ? (
+                  <span style={{ ...small, color: ink }}>{m.tags.map((t) => `${tagLabel[t].icon} ${tagLabel[t].text}`).join("  ")}</span>
+                ) : null}
+                {sized ? (
+                  <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                    {m.variants.map((v) => (
+                      <button key={v.variant} style={sizeBtn} disabled={soldOut} onClick={() => add(m.item_id, v.variant, 1)} aria-label={`Add ${m.name} ${v.variant}`}>
+                        <span style={{ display: "block", fontSize: 12, color: "#555" }}>{v.variant}</span>
+                        {peso(v.price_centavos)}
+                      </button>
+                    ))}
+                  </div>
+                ) : (
+                  <span>{peso(m.list_price_centavos)}</span>
+                )}
                 {m.deal_qty > 0 && m.deal_price_centavos !== null ? (
-                  <span style={{ background: "#fff4d6", borderRadius: 6, padding: "2px 6px", fontSize: 13 }}>
+                  <span style={{ background: "#f1f1f1", border: "1px dashed #999", borderRadius: 4, padding: "2px 6px", fontSize: 13 }}>
                     {Number(m.deal_qty)} at {peso(m.deal_price_centavos)} ({m.deal_percent}% off)
                   </span>
                 ) : null}
-                <span style={small}>
-                  {m.holds_stock ? (soldOut ? "Sold out" : `${Number(m.qty_available) - inCart} left`) : "Made to order"}
-                </span>
-              </button>
+                {m.holds_stock ? <span style={small}>{soldOut ? "Sold out" : `${Number(m.qty_available) - inCart} left`}</span> : null}
+              </div>
             );
           })}
           {shown.length === 0 ? <p>No items are priced for this outlet yet. Set prices under Menu.</p> : null}
         </div>
       </section>
 
-      <aside style={{ border: "1px solid #ddd", borderRadius: 10, padding: 16, position: "sticky", top: 12, background: "#fafafa" }}>
+      <aside style={{ border: "1px solid #d6d6d6", borderRadius: 8, padding: 16, position: "sticky", top: 12, background: "#fafafa" }}>
         <h2 style={{ marginTop: 0 }}>Order</h2>
         {done ? (
           <p style={{ background: "#e6f4ea", color: "#1e6b34", padding: 10, borderRadius: 6 }}>
@@ -164,18 +209,28 @@ export function Till({ locationId, menu }: { locationId: string; menu: MenuRow[]
             {done.change_centavos > 0 ? `, change ${peso(done.change_centavos)}` : ""}.
           </p>
         ) : null}
-        {cart.size === 0 ? <p style={small}>Tap items to add them.</p> : null}
+        {cart.size === 0 ? <p style={small}>Tap an item or a size to add it.</p> : null}
 
-        {[...cart].map(([itemId, qty]) => {
-          const row = byId.get(itemId);
-          const priced = quote?.lines.filter((l) => l.item_id === itemId) ?? [];
+        {[...cart].map(([key, qty]) => {
+          const { item_id, variant } = splitKey(key);
+          const row = byId.get(item_id);
+          const priced = quote?.lines.filter((l) => l.item_id === item_id && l.variant === variant) ?? [];
+          const offers = addonsFor(row);
           return (
-            <div key={itemId} style={{ borderBottom: "1px solid #e5e5e5", padding: "8px 0" }}>
+            <div key={key} style={{ borderBottom: "1px solid #e5e5e5", padding: "8px 0", marginLeft: row?.is_addon ? 16 : 0 }}>
               <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
-                <strong style={{ flex: 1 }}>{row?.name}</strong>
-                <button style={btn} onClick={() => add(itemId, -1)} aria-label={`One less ${row?.name}`}>−</button>
+                <strong style={{ flex: 1, fontWeight: 600 }}>
+                  {row?.is_addon ? "+ " : ""}
+                  {row?.name}
+                  {variant ? <span style={{ fontWeight: 400 }}> · {variant}</span> : null}
+                </strong>
+                <button style={{ ...btn, padding: "4px 12px" }} onClick={() => add(item_id, variant, -1)} aria-label={`One less ${row?.name}`}>
+                  −
+                </button>
                 <span style={{ minWidth: 24, textAlign: "center" }}>{qty}</span>
-                <button style={btn} onClick={() => add(itemId, 1)} aria-label={`One more ${row?.name}`}>+</button>
+                <button style={{ ...btn, padding: "4px 12px" }} onClick={() => add(item_id, variant, 1)} aria-label={`One more ${row?.name}`}>
+                  +
+                </button>
               </div>
               {priced.map((l, i) => (
                 <div key={i} style={{ display: "flex", justifyContent: "space-between", ...small }}>
@@ -186,6 +241,19 @@ export function Till({ locationId, menu }: { locationId: string; menu: MenuRow[]
                   <span>{peso(l.line_total_centavos)}</span>
                 </div>
               ))}
+              {offers.length ? (
+                <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 6 }}>
+                  {offers.map((a) => (
+                    <button
+                      key={a.item_id}
+                      style={{ ...btn, padding: "3px 8px", fontSize: 13, borderStyle: "dashed" }}
+                      onClick={() => add(a.item_id, a.variants[0]?.variant ?? "", 1)}
+                    >
+                      + {a.name} {peso(a.list_price_centavos)}
+                    </button>
+                  ))}
+                </div>
+              ) : null}
             </div>
           );
         })}
@@ -198,7 +266,7 @@ export function Till({ locationId, menu }: { locationId: string; menu: MenuRow[]
                 <Row label="Near-expiry discount" value={`−${peso(quote.discount_centavos)}`} />
               </>
             ) : null}
-            <Row label={<strong>Total</strong>} value={<strong style={{ fontSize: 20 }}>{peso(total)}</strong>} />
+            <Row label={<strong>Total</strong>} value={<strong style={{ fontSize: 22 }}>{peso(total)}</strong>} />
           </div>
         ) : null}
 
@@ -228,11 +296,17 @@ export function Till({ locationId, menu }: { locationId: string; menu: MenuRow[]
                   ))}
                 </div>
                 <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-                  <button style={btn} onClick={() => addPayment(due)}>Exact {peso(due)}</button>
+                  <button style={btn} onClick={() => addPayment(due)}>
+                    Exact {peso(due)}
+                  </button>
                   {method === "cash"
-                    ? [10000, 50000, 100000].filter((c) => c > due).map((c) => (
-                        <button key={c} style={btn} onClick={() => addPayment(c)}>{peso(c)}</button>
-                      ))
+                    ? [10000, 50000, 100000]
+                        .filter((c) => c > due)
+                        .map((c) => (
+                          <button key={c} style={btn} onClick={() => addPayment(c)}>
+                            {peso(c)}
+                          </button>
+                        ))
                     : null}
                 </div>
                 <div style={{ display: "flex", gap: 6, marginTop: 8 }}>
@@ -251,7 +325,9 @@ export function Till({ locationId, menu }: { locationId: string; menu: MenuRow[]
                       onChange={(e) => setReference(e.target.value)}
                     />
                   ) : null}
-                  <button style={btn} onClick={() => addPayment(toCentavos(amount))}>Add</button>
+                  <button style={btn} onClick={() => addPayment(toCentavos(amount))}>
+                    Add
+                  </button>
                 </div>
                 <p style={small}>Still due: {peso(due)}</p>
               </>
@@ -264,10 +340,16 @@ export function Till({ locationId, menu }: { locationId: string; menu: MenuRow[]
         {error ? <p style={{ color: "#b00020" }}>{error}</p> : null}
 
         <div style={{ display: "flex", gap: 8, marginTop: 12 }}>
-          <button style={{ ...primary, flex: 1, opacity: due > 0 || cart.size === 0 || pending ? 0.5 : 1 }} disabled={due > 0 || cart.size === 0 || pending} onClick={pay}>
+          <button
+            style={{ ...primary, flex: 1, opacity: due > 0 || cart.size === 0 || pending ? 0.4 : 1 }}
+            disabled={due > 0 || cart.size === 0 || pending}
+            onClick={pay}
+          >
             {pending ? "Saving…" : "Complete sale"}
           </button>
-          <button style={btn} onClick={clear} disabled={pending}>Clear</button>
+          <button style={btn} onClick={clear} disabled={pending}>
+            Clear
+          </button>
         </div>
       </aside>
     </div>

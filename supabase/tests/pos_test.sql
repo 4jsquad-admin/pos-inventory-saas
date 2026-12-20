@@ -26,6 +26,16 @@ insert into public.items(id, organization_id, name, type, category, unit, shelf_
   ('eeeeeeee-0000-0000-0000-0000000000f2', 'eeeeeeee-0000-0000-0000-000000000000', 'Banana loaf', 'finished', 'cake', 'pc', 3, 0),
   ('eeeeeeee-0000-0000-0000-0000000000f3', 'eeeeeeee-0000-0000-0000-000000000000', 'Latte', 'menu', 'coffee', 'cup', null, 3500),
   ('eeeeeeee-0000-0000-0000-0000000000f4', 'eeeeeeee-0000-0000-0000-000000000000', 'Pesto pasta', 'menu', 'pasta', 'plate', null, 6000);
+-- A drink sold in two sizes, and an add-on offered with iced coffee.
+insert into public.items(id, organization_id, name, type, category, unit, cost_centavos, tags, is_addon, addon_for) values
+  ('eeeeeeee-0000-0000-0000-0000000000f5', 'eeeeeeee-0000-0000-0000-000000000000', 'Iced Spanish Latte', 'menu', 'Caffeinated - Iced', 'cup', 4000,
+   '{crowd_favorite,best_with_oatmilk}', false, '{}'),
+  ('eeeeeeee-0000-0000-0000-0000000000f6', 'eeeeeeee-0000-0000-0000-000000000000', 'Oatmilk (Oatside)', 'menu', 'Add-ons', 'shot', 1200,
+   '{}', true, '{Caffeinated - Iced}');
+insert into public.menu_prices(organization_id, location_id, item_id, variant, price_centavos) values
+  ('eeeeeeee-0000-0000-0000-000000000000', 'eeeeeeee-0000-0000-0000-0000000000c1', 'eeeeeeee-0000-0000-0000-0000000000f5', '16oz', 15000),
+  ('eeeeeeee-0000-0000-0000-000000000000', 'eeeeeeee-0000-0000-0000-0000000000c1', 'eeeeeeee-0000-0000-0000-0000000000f5', '20oz', 17000),
+  ('eeeeeeee-0000-0000-0000-000000000000', 'eeeeeeee-0000-0000-0000-0000000000c1', 'eeeeeeee-0000-0000-0000-0000000000f6', '', 3000);
 insert into public.menu_prices(organization_id, location_id, item_id, price_centavos, price_floor_centavos) values
   ('eeeeeeee-0000-0000-0000-000000000000', 'eeeeeeee-0000-0000-0000-0000000000c1', 'eeeeeeee-0000-0000-0000-0000000000f1', 9500, 4000),
   ('eeeeeeee-0000-0000-0000-000000000000', 'eeeeeeee-0000-0000-0000-0000000000c1', 'eeeeeeee-0000-0000-0000-0000000000f2', 20000, 0),
@@ -40,7 +50,7 @@ insert into public.discount_rules(id, organization_id, name, category, item_id, 
 create function pg_temp.price_at(item text, expiry date, at text) returns text language sql as $$
   select p.price || '/' || coalesce(p.percent, 0) || '/' || coalesce(r.name, '-')
     from public.unit_price('eeeeeeee-0000-0000-0000-000000000000', 'eeeeeeee-0000-0000-0000-0000000000c1',
-                           item::uuid, expiry, at::timestamp) p
+                           item::uuid, '', expiry, at::timestamp) p
     left join public.discount_rules r on r.id = p.rule_id;
 $$;
 
@@ -102,6 +112,8 @@ declare
   croissant uuid := 'eeeeeeee-0000-0000-0000-0000000000f1';
   latte uuid := 'eeeeeeee-0000-0000-0000-0000000000f3';
   pasta uuid := 'eeeeeeee-0000-0000-0000-0000000000f4';
+  spanish uuid := 'eeeeeeee-0000-0000-0000-0000000000f5';
+  oat uuid := 'eeeeeeee-0000-0000-0000-0000000000f6';
   today date := public.location_today('eeeeeeee-0000-0000-0000-0000000000c1');
   old_lot uuid; today_lot uuid; fresh_lot uuid;
   cart jsonb; q jsonb; r jsonb; r2 jsonb; sale1 uuid; ref uuid := gen_random_uuid(); n numeric; c int;
@@ -119,6 +131,36 @@ begin
      or not exists (select 1 from public.pos_menu(cafe) m where m.item_id = latte and m.qty_available is null and not m.holds_stock) then
     raise exception 'FAIL: till menu is wrong: %', (select jsonb_agg(to_jsonb(m)) from public.pos_menu(cafe) m);
   end if;
+
+  -- Sizes, tags and add-ons on the till's menu.
+  if not exists (select 1 from public.pos_menu(cafe) m where m.item_id = spanish and m.list_price_centavos = 15000
+                   and m.variants = '[{"variant": "16oz", "price_centavos": 15000}, {"variant": "20oz", "price_centavos": 17000}]'::jsonb
+                   and m.tags = '{crowd_favorite,best_with_oatmilk}' and not m.is_addon)
+     or not exists (select 1 from public.pos_menu(cafe) m where m.item_id = oat and m.is_addon
+                      and m.addon_for = '{Caffeinated - Iced}') then
+    raise exception 'FAIL: sizes, tags or add-ons missing from the till menu: %',
+      (select jsonb_agg(to_jsonb(m)) from public.pos_menu(cafe) m where m.item_id in (spanish, oat));
+  end if;
+
+  -- Each size is priced on its own, the same size merges, and a size with no price is refused.
+  q := public.quote_sale(cafe, jsonb_build_array(
+         jsonb_build_object('item_id', spanish, 'variant', '16oz', 'qty', 1),
+         jsonb_build_object('item_id', spanish, 'variant', '20oz', 'qty', 1),
+         jsonb_build_object('item_id', spanish, 'variant', '16oz', 'qty', 1),
+         jsonb_build_object('item_id', oat, 'qty', 2)));
+  if (q ->> 'total_centavos')::bigint <> 2 * 15000 + 17000 + 2 * 3000 or jsonb_array_length(q -> 'lines') <> 3 then
+    raise exception 'FAIL: sized quote is %', q;
+  end if;
+  begin
+    perform public.quote_sale(cafe, jsonb_build_array(jsonb_build_object('item_id', spanish, 'variant', '12oz', 'qty', 1)));
+    raise exception 'FAIL: quoted a size with no price';
+  exception when invalid_parameter_value then null;
+  end;
+  begin
+    perform public.quote_sale(cafe, jsonb_build_array(jsonb_build_object('item_id', spanish, 'qty', 1)));
+    raise exception 'FAIL: quoted a sized drink without a size';
+  exception when invalid_parameter_value then null;
+  end;
 
   -- Cashier quotes 7 croissants and 2 lattes: 5 at 6650, 2 at 9500, 2 x 15000.
   perform pg_temp.act_as('00000000-0000-0000-0000-000000000e03');
@@ -203,11 +245,19 @@ begin
   exception when invalid_parameter_value then null;
   end;
 
-  -- Second sale gets the next slip number.
-  r := public.record_sale(cafe, jsonb_build_array(jsonb_build_object('item_id', latte, 'qty', 1)),
-                          jsonb_build_array(jsonb_build_object('method', 'card', 'amount_centavos', 15000)));
+  -- Second sale gets the next slip number; sizes are kept on the sale lines and the report.
+  r := public.record_sale(cafe, jsonb_build_array(jsonb_build_object('item_id', latte, 'qty', 1),
+                                                  jsonb_build_object('item_id', spanish, 'variant', '20oz', 'qty', 1),
+                                                  jsonb_build_object('item_id', oat, 'qty', 1)),
+                          jsonb_build_array(jsonb_build_object('method', 'card', 'amount_centavos', 35000)));
   if (r ->> 'slip_no')::int <> 2 or (r ->> 'change_centavos')::bigint <> 0 then
     raise exception 'FAIL: second sale %', r;
+  end if;
+  if not exists (select 1 from public.sale_lines where sale_id = (r ->> 'sale_id')::uuid and item_id = spanish
+                   and variant = '20oz' and unit_price_centavos = 17000)
+     or not exists (select 1 from public.daily_item_sales where location_id = cafe and item_id = spanish
+                      and variant = '20oz' and qty_sold = 1) then
+    raise exception 'FAIL: size not recorded on the sale or report';
   end if;
 
   -- Cashiers can't write sales or prices directly, or void.

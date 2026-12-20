@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { orgContext } from "../../../lib/org";
 import { friendly } from "../../../lib/stock";
-import { row } from "../../ui";
+import { BrandMark, row } from "../../ui";
 import { Till } from "./Till";
 import type { MenuRow } from "./types";
 
@@ -18,8 +18,8 @@ export default async function PosPage({ searchParams }: { searchParams: Promise<
 
   return (
     <main>
-      <div style={{ ...row, justifyContent: "space-between", alignItems: "baseline" }}>
-        <h1>POS: {outlet.name}</h1>
+      <div style={{ ...row, justifyContent: "space-between", alignItems: "center", margin: "20px 0" }}>
+        <BrandMark name={outlet.name} />
         <p style={row}>
           {outlets.map((l) =>
             l.id === outlet.id ? <strong key={l.id}>{l.name}</strong> : <Link key={l.id} href={`/pos?location=${l.id}`}>{l.name}</Link>,

@@ -19,6 +19,8 @@ export interface Item {
   cost_centavos: number;
   shelf_life_days: number | null;
   par_level: number | null;
+  tags: ("crowd_favorite" | "must_try" | "best_with_oatmilk")[];
+  is_addon: boolean;
 }
 
 /** The signed-in user's company, role, locations and items. Sends them to sign in or set up if needed. */
@@ -44,7 +46,7 @@ export async function orgContext() {
     supabase.from("locations").select("id, name, type, business_id").eq("organization_id", org.id).order("type").order("name").returns<Location[]>(),
     supabase
       .from("items")
-      .select("id, name, type, category, unit, cost_centavos, shelf_life_days, par_level")
+      .select("id, name, type, category, unit, cost_centavos, shelf_life_days, par_level, tags, is_addon")
       .eq("organization_id", org.id)
       .eq("is_active", true)
       .order("name")
