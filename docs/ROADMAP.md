@@ -13,4 +13,6 @@ These are planned but not started. Pick one up when you're ready.
 
 1. **Going online.** Host the app on Supabase and Vercel so it runs outside the laptop. The steps are in [DEPLOY.md](DEPLOY.md).
 2. **Customer accounts, for franchising later.** Sales orders, invoices, payments, consignment, and how long invoices have gone unpaid.
-3. **BIR receipts.** Waiting until the receipt rules are confirmed.
+
+## Not needed
+- **BIR receipts.** The outlets already have a BIR-accredited POS machine, and this app is for internal use.
