@@ -16,7 +16,7 @@ The plan this code follows: [Cafe POS and inventory MVP plan](https://claude.ai/
 | `apps/web` | Next.js back office and owner dashboard. |
 | `apps/pos` | React Native (Expo) counter app, scaffolded in the outlet phase. |
 | `supabase/migrations` | Postgres schema. Every tenant row has `organization_id`, enforced by row-level security. |
-| `supabase/tests` | Checks that tenants are isolated and stock only changes through movements. |
+| `supabase/tests` | Checks that tenants are isolated, stock only changes through movements, and signup and invites are safe. |
 
 ## Conventions
 
@@ -27,13 +27,26 @@ The plan this code follows: [Cafe POS and inventory MVP plan](https://claude.ai/
 
 ## Getting started
 
+Local development runs Supabase in Docker, so install Docker Desktop first.
+
 ```bash
 pnpm install
+pnpm supabase start          # local Postgres, auth and studio; prints the URL and keys
+cp .env.example .env         # then fill in the values from `pnpm supabase status`
+cp .env.example apps/web/.env.local
+pnpm --filter @pos/web dev   # http://localhost:3000 -> Create an account -> Set up your company
+```
+
+Local email confirmation is off, so a new account signs straight in. Moving to a hosted Supabase
+project later means changing the URL and keys in the env files and running `pnpm supabase db push`.
+
+Checks:
+
+```bash
 pnpm test          # domain and API tests
 pnpm typecheck
-pnpm db:test       # applies migrations to a throwaway Postgres and runs the RLS checks
-pnpm --filter @pos/api dev    # API on http://localhost:8787
-pnpm --filter @pos/web dev    # back office on http://localhost:3000
+pnpm db:test       # applies migrations to a throwaway Postgres and runs the RLS and onboarding checks
+pnpm --filter @pos/api dev    # API on http://localhost:8787 (routes under /v1 need a signed-in user)
 ```
 
 `pnpm db:test` needs Postgres binaries (`initdb`, `pg_ctl`, `psql`) on the machine, and must not run as root.
@@ -43,6 +56,6 @@ Copy `.env.example` to `.env` for local settings. Never commit `.env`.
 
 ## Next steps
 
-1. Connect Supabase: auth, signup flow that creates an organization and owner membership.
+1. Team screen: invite users by email with a role (the database side is done).
 2. Commissary hub: supplier receipts, recipes with expected yield, production runs, outlet orders, dispatch and receiving.
 3. Customer accounts: sales orders, delivery receipts, invoices, payments, consignment counts, aging.

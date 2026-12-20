@@ -1,5 +1,10 @@
 import { serve } from "@hono/node-server";
-import { app } from "./app.js";
+import { createApp } from "./app.js";
+
+const app = createApp({
+  jwtSecret: process.env.SUPABASE_JWT_SECRET || undefined,
+  supabaseUrl: process.env.SUPABASE_URL || undefined,
+});
 
 const port = Number(process.env.API_PORT ?? 8787);
 serve({ fetch: app.fetch, port }, (info) => {

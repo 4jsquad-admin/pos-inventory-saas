@@ -10,9 +10,10 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@pos/domain": "workspace:*",
     "@hono/node-server": "^1.13.0",
+    "@pos/domain": "workspace:*",
     "hono": "^4.6.0",
+    "jose": "^5.10.0",
     "zod": "^3.23.0"
   },
   "devDependencies": {

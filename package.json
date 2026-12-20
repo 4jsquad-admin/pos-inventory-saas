@@ -6,9 +6,11 @@
     "build": "pnpm -r build",
     "test": "pnpm -r test",
     "typecheck": "pnpm -r typecheck",
-    "db:test": "bash scripts/test-migrations.sh"
+    "db:test": "bash scripts/test-migrations.sh",
+    "supabase": "supabase"
   },
   "devDependencies": {
+    "supabase": "3.7.0",
     "typescript": "^5.6.0"
   }
 }

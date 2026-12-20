@@ -1,15 +1,61 @@
-import { describe, expect, it } from "vitest";
-import { app } from "../src/app.js";
+import { SignJWT } from "jose";
+import { beforeAll, describe, expect, it } from "vitest";
+import { createApp } from "../src/app.js";
 
-const post = (path: string, body: unknown) =>
-  app.request(path, { method: "POST", body: JSON.stringify(body), headers: { "content-type": "application/json" } });
+const secret = "test-secret-at-least-32-characters-long";
+const app = createApp({ jwtSecret: secret });
+let token = "";
 
-describe("api", () => {
-  it("reports health", async () => {
+const sign = (claims: Record<string, unknown>, expiresIn = "1h") =>
+  new SignJWT(claims)
+    .setProtectedHeader({ alg: "HS256" })
+    .setAudience("authenticated")
+    .setIssuedAt()
+    .setExpirationTime(expiresIn)
+    .sign(new TextEncoder().encode(secret));
+
+beforeAll(async () => {
+  token = await sign({ sub: "00000000-0000-0000-0000-000000000001", email: "owner@example.com" });
+});
+
+const post = (path: string, body: unknown, auth = token) =>
+  app.request(path, {
+    method: "POST",
+    body: JSON.stringify(body),
+    headers: { "content-type": "application/json", authorization: `Bearer ${auth}` },
+  });
+
+describe("auth", () => {
+  it("leaves health open", async () => {
     const res = await app.request("/health");
     expect(await res.json()).toEqual({ ok: true, service: "pos-api" });
   });
 
+  it("rejects requests without a token", async () => {
+    expect((await app.request("/v1/me")).status).toBe(401);
+  });
+
+  it("rejects a token signed with another key", async () => {
+    const forged = await new SignJWT({ sub: "x" })
+      .setProtectedHeader({ alg: "HS256" })
+      .setAudience("authenticated")
+      .setExpirationTime("1h")
+      .sign(new TextEncoder().encode("some-other-secret-at-least-32-chars"));
+    expect((await app.request("/v1/me", { headers: { authorization: `Bearer ${forged}` } })).status).toBe(401);
+  });
+
+  it("rejects an expired token", async () => {
+    const old = await sign({ sub: "x" }, "-1m");
+    expect((await app.request("/v1/me", { headers: { authorization: `Bearer ${old}` } })).status).toBe(401);
+  });
+
+  it("returns the signed-in user", async () => {
+    const res = await app.request("/v1/me", { headers: { authorization: `Bearer ${token}` } });
+    expect(await res.json()).toEqual({ id: "00000000-0000-0000-0000-000000000001", email: "owner@example.com" });
+  });
+});
+
+describe("rules", () => {
   it("quotes a markdown price for a same-day pastry", async () => {
     const res = await post("/v1/pricing/quote", {
       item: { id: "croissant", category: "pastry", price: 9500 },
@@ -32,7 +78,6 @@ describe("api", () => {
   });
 
   it("rejects a bad request", async () => {
-    const res = await post("/v1/receivables/allocate-payment", { amount: -1, invoices: [] });
-    expect(res.status).toBe(400);
+    expect((await post("/v1/receivables/allocate-payment", { amount: -1, invoices: [] })).status).toBe(400);
   });
 });
