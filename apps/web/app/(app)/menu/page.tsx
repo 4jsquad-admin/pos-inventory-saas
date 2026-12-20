@@ -420,10 +420,7 @@ export default async function MenuPage({
         {tagKeys.map((t) => `${tagLabel[t].icon} ${tagLabel[t].text}`).join(" · ")}
       </p>
 
-      <div id="rules" style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
-        <h2>Near-expiry discount rules</h2>
-        {canEdit ? <Link href={ruleHref()} scroll={false} style={{ ...button, textDecoration: "none" }}>+ Add a rule</Link> : null}
-      </div>
+      <h2 id="rules">Near-expiry discount rules</h2>
       <p style={{ color: "#555" }}>
         When more than one rule fits, the till uses the biggest discount, but never goes below an item&apos;s lowest price.
         Expired stock is never sold.{canEdit ? " Tap Edit on a rule to change its discount, timing or items." : ""}
@@ -460,6 +457,13 @@ export default async function MenuPage({
           {(rules ?? []).length === 0 ? <tr><td style={cell} colSpan={7}>No discount rules yet.</td></tr> : null}
         </tbody>
       </table>
+      {canEdit ? (
+        <p>
+          <Link href={ruleHref()} scroll={false} style={{ ...button, textDecoration: "none", display: "inline-block" }}>
+            + Add a rule
+          </Link>
+        </p>
+      ) : null}
 
       {editing || adding ? (
         <Modal title={editing ? `Edit “${editing.name}”` : "Add a rule"} closeHref={closeHref}>
