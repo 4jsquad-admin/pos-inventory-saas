@@ -18,7 +18,7 @@ for f in "$ROOT"/supabase/migrations/*.sql; do
   "${PSQL[@]}" -f "$f"
 done
 "${PSQL[@]}" -f "$ROOT/supabase/tests/grants.sql"
-for t in rls onboarding stock pos audit team day_close; do
+for t in rls onboarding stock pos audit team day_close recipes_orders; do
   echo "Running ${t}_test.sql"
   "${PSQL[@]}" -f "$ROOT/supabase/tests/${t}_test.sql"
 done

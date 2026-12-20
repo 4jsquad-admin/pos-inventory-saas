@@ -1,5 +1,5 @@
 import { revalidatePath } from "next/cache";
-import { back, num, orgContext, qty, text } from "../../../lib/org";
+import { back, num, orgContext, peso, qty, text } from "../../../lib/org";
 import { friendly } from "../../../lib/stock";
 import { Badge, button, cell, Flash, input, table, tableActions } from "../../ui";
 
@@ -13,7 +13,9 @@ interface Transfer {
   status: "sent" | "received" | "disputed" | "cancelled" | "draft";
   delivery_date: string;
   note: string | null;
-  transfer_lines: { id: string; item_id: string; qty_sent: number; qty_received: number | null }[];
+  resolution: "returned" | "written_off" | null;
+  resolution_note: string | null;
+  transfer_lines: { id: string; item_id: string; qty_sent: number; qty_received: number | null; unit_cost_centavos: number }[];
 }
 
 async function receive(form: FormData) {
@@ -44,15 +46,34 @@ async function receive(form: FormData) {
   );
 }
 
+async function resolve(form: FormData) {
+  "use server";
+  const { supabase } = await orgContext();
+  const { error } = await supabase.rpc("resolve_short_delivery", {
+    p_transfer: text(form, "transfer"),
+    p_resolution: text(form, "resolution"),
+    p_note: text(form, "note"),
+  });
+  if (error) back(PATH, "error", friendly(error));
+  revalidatePath(PATH);
+  revalidatePath("/commissary");
+  back(
+    PATH,
+    "ok",
+    text(form, "resolution") === "returned" ? "Resolved. The missing items are back in the commissary's stock." : "Resolved. The missing items were written off.",
+  );
+}
+
 const tone = { sent: "info", received: "ok", disputed: "bad", cancelled: "warn", draft: "warn" } as const;
-const label = { sent: "On the way", received: "Received", disputed: "Short", cancelled: "Cancelled", draft: "Draft" } as const;
+const label = { sent: "On the way", received: "Received", disputed: "Short, to check", cancelled: "Cancelled", draft: "Draft" } as const;
 
 export default async function DeliveriesPage({ searchParams }: { searchParams: Promise<{ error?: string; ok?: string }> }) {
-  const { supabase, org, locations, items } = await orgContext();
+  const { supabase, org, locations, items, role } = await orgContext();
+  const canResolve = ["owner", "admin", "commissary_manager"].includes(role);
   const { error, ok } = await searchParams;
   const { data: transfers, error: loadError } = await supabase
     .from("transfers")
-    .select("id, from_location_id, to_location_id, status, delivery_date, note, transfer_lines(id, item_id, qty_sent, qty_received)")
+    .select("id, from_location_id, to_location_id, status, delivery_date, note, resolution, resolution_note, transfer_lines(id, item_id, qty_sent, qty_received, unit_cost_centavos)")
     .eq("organization_id", org.id)
     .order("delivery_date", { ascending: false })
     .order("created_at", { ascending: false })
@@ -105,6 +126,40 @@ export default async function DeliveriesPage({ searchParams }: { searchParams: P
             </table>
             {t.status === "sent" ? <div style={tableActions}><button style={button}>Confirm what arrived</button></div> : null}
           </form>
+          {t.resolution ? (
+            <p style={{ margin: "-12px 0 0", color: "#555" }}>
+              Short items {t.resolution === "returned" ? "were never loaded and went back into the commissary's stock" : "were written off"}
+              {t.resolution_note ? `: ${t.resolution_note}` : "."}
+            </p>
+          ) : null}
+          {t.status === "disputed" ? (
+            canResolve ? (
+              <form action={resolve} style={{ borderTop: "1px solid #eee", paddingTop: 12 }}>
+                <input type="hidden" name="transfer" value={t.id} />
+                <p style={{ margin: "0 0 8px" }}>
+                  <strong>What happened to the missing items?</strong>{" "}
+                  <span style={{ color: "#666" }}>
+                    Worth {peso(t.transfer_lines.reduce((sum, l) => sum + (Number(l.qty_sent) - Number(l.qty_received ?? l.qty_sent)) * Number(l.unit_cost_centavos), 0))} at cost.
+                  </span>
+                </p>
+                <label style={{ display: "flex", gap: 8, alignItems: "center", marginBottom: 6 }}>
+                  <input type="radio" name="resolution" value="returned" required /> They were never loaded. Put them back in the commissary&apos;s stock.
+                </label>
+                <label style={{ display: "flex", gap: 8, alignItems: "center", marginBottom: 12 }}>
+                  <input type="radio" name="resolution" value="written_off" /> They were lost or damaged. Write them off.
+                </label>
+                <div style={{ display: "flex", gap: 8, alignItems: "end", justifyContent: "flex-end", flexWrap: "wrap" }}>
+                  <label style={{ display: "grid", gap: 4, flex: 1, minWidth: 260 }}>
+                    Note
+                    <input style={input} name="note" required placeholder="e.g. found 3 croissants left in the chiller" />
+                  </label>
+                  <button style={button}>Resolve</button>
+                </div>
+              </form>
+            ) : (
+              <p style={{ color: "#b45309", margin: 0 }}>Waiting for the commissary to check the missing items.</p>
+            )
+          ) : null}
         </section>
       ))}
     </main>

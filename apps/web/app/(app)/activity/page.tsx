@@ -26,12 +26,15 @@ const KINDS: Record<string, { label: string; entities: string[] }> = {
   rules: { label: "Discount rules", entities: ["discount_rule"] },
   items: { label: "Items", entities: ["item"] },
   stock: { label: "Stock and deliveries", entities: ["stock", "transfer"] },
+  orders: { label: "Orders and recipes", entities: ["order", "recipe"] },
   team: { label: "Team and invites", entities: ["member", "invite"] },
   setup: { label: "Company, outlets and storage", entities: ["organization", "business", "location", "storage_area"] },
 };
 
 const ENTITY_NAMES: Record<string, string> = {
   sale: "Sale",
+  order: "Order",
+  recipe: "Recipe",
   day_close: "Day close",
   menu_price: "Price",
   discount_rule: "Discount rule",
@@ -53,6 +56,8 @@ const ACTIONS: Record<string, { label: string; tone: "bad" | "warn" | "ok" | "in
   sell: { label: "Sold", tone: "ok" },
   void: { label: "Voided", tone: "bad" },
   reopen: { label: "Reopened", tone: "warn" },
+  save: { label: "Saved", tone: "info" },
+  resolve: { label: "Resolved", tone: "warn" },
   dispatch: { label: "Dispatched", tone: "info" },
   receive: { label: "Received", tone: "ok" },
   accept: { label: "Joined", tone: "ok" },
@@ -121,6 +126,14 @@ function describe(e: Entry): string {
     return `Counted ${pesoOf(r.counted_cash_centavos)}, ${diff === 0 ? "balanced" : `${diff < 0 ? "short" : "over"} ${pesoOf(Math.abs(diff))}`}${r.note ? ` (${String(r.note)})` : ""}`;
   }
   if (e.action === "receive" && e.entity === "transfer") return d.short ? "Some items arrived short" : "Everything arrived";
+  if (e.action === "resolve") {
+    const how = d.resolution === "returned" ? "Not loaded, back in stock" : `Written off ${pesoOf(d.written_off_centavos)}`;
+    return `${how}${d.note ? `: ${String(d.note)}` : ""}`;
+  }
+  if (Array.isArray(d.lines) || Array.isArray(d.ingredients)) {
+    const list = ((d.lines ?? d.ingredients) as { name: string; qty: number; unit: string }[]).map((l) => `${l.name} ${l.qty} ${l.unit}`).join(", ");
+    return d.yield ? `Makes ${String(d.yield)}: ${list}` : list;
+  }
   if (e.entity === "stock") return d.reason ? `Reason: ${String(d.reason)}` : "";
   if (e.entity === "menu_price") {
     const r = (d.new ?? d.old) as Record<string, unknown> | undefined;

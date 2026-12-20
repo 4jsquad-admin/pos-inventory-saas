@@ -2,6 +2,7 @@ import { revalidatePath } from "next/cache";
 import { back, centavos, num, orgContext, peso, qty, text } from "../../../lib/org";
 import { expiryLabel, friendly, stockAt } from "../../../lib/stock";
 import { Badge, button, cell, field, Flash, formActions, formBox, input, lastRow, row, table } from "../../ui";
+import { ProductionForm, type RecipeInfo } from "./ProductionForm";
 
 export const dynamic = "force-dynamic";
 const PATH = "/commissary";
@@ -41,7 +42,7 @@ async function produce(form: FormData) {
   let quantity: number;
   try {
     quantity = required(num(form, "qty"), "Quantity made");
-    for (const i of [1, 2, 3]) {
+    for (let i = 1; i <= 12; i++) {
       const item = text(form, `input_item_${i}`);
       const amount = num(form, `input_qty_${i}`);
       if (item && amount) inputs.push({ item_id: item, qty: amount });
@@ -94,7 +95,13 @@ export default async function CommissaryPage({ searchParams }: { searchParams: P
   if (!commissary) return <main><h1>Commissary</h1><p>No commissary is set up for this company.</p></main>;
 
   const outlets = locations.filter((l) => l.type === "outlet");
-  const { stock, batches } = await stockAt(supabase, commissary.id);
+  const [{ stock, batches }, { data: recipeRows }] = await Promise.all([
+    stockAt(supabase, commissary.id),
+    supabase.from("recipes").select("item_id, yield_qty, recipe_lines(ingredient_id, qty)").returns<{ item_id: string; yield_qty: number; recipe_lines: { ingredient_id: string; qty: number }[] }[]>(),
+  ]);
+  const recipes: Record<string, RecipeInfo> = Object.fromEntries(
+    (recipeRows ?? []).map((r) => [r.item_id, { yield_qty: Number(r.yield_qty), lines: r.recipe_lines.map((l) => ({ ingredient_id: l.ingredient_id, qty: Number(l.qty) })) }]),
+  );
   const name = new Map(items.map((i) => [i.id, i]));
   const onHand = new Map(stock.map((s) => [s.item_id, Number(s.qty)]));
   const below = items.filter((i) => i.par_level !== null && (onHand.get(i.id) ?? 0) < Number(i.par_level));
@@ -175,24 +182,13 @@ export default async function CommissaryPage({ searchParams }: { searchParams: P
       </form>
 
       <h2>Record production</h2>
-      <form action={produce} style={formBox}>
-        <input type="hidden" name="location" value={commissary.id} />
-        <div style={row}>
-          <label style={field}>Made<select style={input} name="item" required>{itemOptions((i) => i.type === "finished" || i.type === "menu")}</select></label>
-          <label style={field}>Quantity made<input style={input} name="qty" inputMode="decimal" size={6} required /></label>
-        </div>
-        <p style={{ margin: "4px 0" }}>Ingredients used (taken from the lots that expire first):</p>
-        {[1, 2, 3].map((i) => (
-          <div key={i} style={row}>
-            <select style={input} name={`input_item_${i}`} defaultValue="">
-              <option value="">(none)</option>
-              {itemOptions((it) => it.type === "raw" || it.type === "packaging" || it.type === "finished")}
-            </select>
-            <input style={input} name={`input_qty_${i}`} inputMode="decimal" size={6} placeholder="Qty" />
-          </div>
-        ))}
-        <div style={formActions}><button style={button}>Record production</button></div>
-      </form>
+      <ProductionForm
+        action={produce}
+        location={commissary.id}
+        outputs={items.filter((i) => i.type === "finished" || i.type === "menu").map(({ id, name, unit }) => ({ id, name, unit }))}
+        ingredients={items.filter((i) => i.type === "raw" || i.type === "packaging" || i.type === "finished").map(({ id, name, unit }) => ({ id, name, unit }))}
+        recipes={recipes}
+      />
 
       <h2>Dispatch to an outlet</h2>
       {outlets.length === 0 ? (
