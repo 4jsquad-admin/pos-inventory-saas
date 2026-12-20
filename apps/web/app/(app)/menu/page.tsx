@@ -34,7 +34,7 @@ interface RuleRow {
 const MANAGERS = ["owner", "admin", "outlet_manager"];
 
 // Back to the same outlet, search and page after a change.
-function goTo(form: FormData, kind: "error" | "ok", message: string): never {
+function goTo(form: FormData, kind: "error" | "ok", message: string, anchor = ""): never {
   const keep = (k: string) => text(form, k) || undefined;
   // After an error, reopen the rule popup it came from so the fix is one step away.
   const modal = kind === "error" ? text(form, "modal") : "";
@@ -46,6 +46,7 @@ function goTo(form: FormData, kind: "error" | "ok", message: string): never {
       page: keep("page"),
       edit: modal.startsWith("edit:") ? modal.slice(5) : undefined,
       add: modal === "add" ? "1" : undefined,
+      at: anchor || undefined,
       [kind]: message,
     }),
   );
@@ -121,15 +122,15 @@ async function saveRule(form: FormData) {
     amount = num(form, "amount");
     percent = num(form, "percent");
   } catch (e) {
-    goTo(form, "error", (e as Error).message);
+    goTo(form, "error", (e as Error).message, "rules");
   }
-  if (kind !== "hours_before_close" && kind !== "days_before_expiry") goTo(form, "error", "Choose when the rule starts.");
-  if (!percent || percent < 1 || percent > 100) goTo(form, "error", "Discount must be 1 to 100 percent.");
-  if (amount === null || amount < 0) goTo(form, "error", "Enter the hours or days.");
-  if (kind === "hours_before_close" && (amount <= 0 || amount > 24)) goTo(form, "error", "Hours before closing must be more than 0 and at most 24.");
-  if (kind === "days_before_expiry" && !Number.isInteger(amount)) goTo(form, "error", "Days must be a whole number (0 means the last day).");
+  if (kind !== "hours_before_close" && kind !== "days_before_expiry") goTo(form, "error", "Choose when the rule starts.", "rules");
+  if (!percent || percent < 1 || percent > 100) goTo(form, "error", "Discount must be 1 to 100 percent.", "rules");
+  if (amount === null || amount < 0) goTo(form, "error", "Enter the hours or days.", "rules");
+  if (kind === "hours_before_close" && (amount <= 0 || amount > 24)) goTo(form, "error", "Hours before closing must be more than 0 and at most 24.", "rules");
+  if (kind === "days_before_expiry" && !Number.isInteger(amount)) goTo(form, "error", "Days must be a whole number (0 means the last day).", "rules");
   const [targetKind, targetValue] = target.split(":", 2);
-  if (!targetValue || (targetKind !== "item" && targetKind !== "category")) goTo(form, "error", "Choose what the rule applies to.");
+  if (!targetValue || (targetKind !== "item" && targetKind !== "category")) goTo(form, "error", "Choose what the rule applies to.", "rules");
   const values = {
     location_id: text(form, "scope") === "all" ? null : location,
     name: text(form, "name") || "Near-expiry discount",
@@ -144,10 +145,10 @@ async function saveRule(form: FormData) {
   const { error } = id
     ? await supabase.from("discount_rules").update(values).eq("id", id)
     : await supabase.from("discount_rules").insert({ organization_id: org.id, ...values });
-  if (error) goTo(form, "error", friendly(error));
+  if (error) goTo(form, "error", friendly(error), "rules");
   revalidatePath("/menu");
   revalidatePath("/pos");
-  goTo(form, "ok", id ? "Discount rule saved. The till uses it from the next order." : "Discount rule added.");
+  goTo(form, "ok", id ? "Discount rule saved. The till uses it from the next order." : "Discount rule added.", "rules");
 }
 
 async function deleteRule(form: FormData) {
@@ -155,11 +156,11 @@ async function deleteRule(form: FormData) {
   const { supabase } = await orgContext();
   const { error } = await supabase.from("discount_rules").delete().eq("id", text(form, "rule"));
   // Past sales keep a link to the rule that priced them, so a used rule can only be turned off.
-  if (error?.code === "23503") goTo(form, "error", "This rule was already used in sales, so it can't be deleted. Turn it off instead.");
-  if (error) goTo(form, "error", friendly(error));
+  if (error?.code === "23503") goTo(form, "error", "This rule was already used in sales, so it can't be deleted. Turn it off instead.", "rules");
+  if (error) goTo(form, "error", friendly(error), "rules");
   revalidatePath("/menu");
   revalidatePath("/pos");
-  goTo(form, "ok", "Discount rule deleted.");
+  goTo(form, "ok", "Discount rule deleted.", "rules");
 }
 
 async function toggleRule(form: FormData) {
@@ -170,10 +171,10 @@ async function toggleRule(form: FormData) {
     .from("discount_rules")
     .update({ is_active: text(form, "active") === "true" })
     .eq("id", text(form, "rule"));
-  if (error) goTo(form, "error", friendly(error));
+  if (error) goTo(form, "error", friendly(error), "rules");
   revalidatePath("/menu");
   revalidatePath("/pos");
-  goTo(form, "ok", "Discount rule updated.");
+  goTo(form, "ok", "Discount rule updated.", "rules");
 }
 
 function describe(rule: RuleRow): string {
