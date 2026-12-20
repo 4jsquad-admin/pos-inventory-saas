@@ -58,6 +58,13 @@ export function BrandMark({ name, size = 1 }: { name: string; size?: number }) {
     color: "#111",
     background: "white",
   };
+  // "&" stays with the word after it, so "Bakery & Café" sets as BAKERY / & CAFÉ.
+  const lines = rest.reduce<string[]>((acc, w) => {
+    const last = acc[acc.length - 1];
+    if (last === "&") acc[acc.length - 1] = `& ${w}`;
+    else acc.push(w);
+    return acc;
+  }, []);
   if (!initials) {
     return <span style={{ ...box, fontSize: 22 * size, letterSpacing: "0.08em", textTransform: "uppercase" }}>{name}</span>;
   }
@@ -66,7 +73,7 @@ export function BrandMark({ name, size = 1 }: { name: string; size?: number }) {
       <span style={{ fontSize: 40 * size, lineHeight: 1, fontWeight: 400 }}>{first}</span>
       <span style={{ width: 1.5, alignSelf: "stretch", background: "#111" }} />
       <span style={{ display: "grid", gap: 4 * size, fontSize: 13 * size, letterSpacing: "0.45em", textTransform: "uppercase" }}>
-        {rest.map((w, i) => (
+        {lines.map((w, i) => (
           <span key={i}>{w}</span>
         ))}
       </span>
