@@ -27,6 +27,12 @@ The plan this code follows: [Cafe POS and inventory MVP plan](https://claude.ai/
   first-expiring-first: `receive_supplier_stock`, `record_production`, `dispatch_transfer`,
   `receive_transfer`, `record_stock_out` (sell, waste, issue, adjust) and `record_batch_waste`.
   Read stock from the `stock_on_hand` and `batch_expiry_status` views.
+- The database prices every sale. The till sends only items and quantities to `quote_sale` and
+  `record_sale`. Prices come from `menu_prices` per outlet, and near-expiry discounts come from
+  `discount_rules`, using the same rules as `discountedPrice()` in `@pos/domain`. A retried
+  checkout with the same `client_ref` never sells twice. `void_sale` puts stock back. Report
+  from the `daily_item_sales` view. Sales are numbered order slips until the BIR receipt rules
+  are confirmed.
 - Child rows reference parents by `(organization_id, id)`, so data can't point across tenants.
 
 ## Getting started
@@ -61,5 +67,6 @@ Copy `.env.example` to `.env` for local settings. Never commit `.env`.
 ## Next steps
 
 1. Team screen: invite users by email with a role (the database side is done).
-2. Recipes with expected yield; outlet next-day orders; resolving short deliveries; team screen.
-3. Customer accounts: sales orders, delivery receipts, invoices, payments, consignment counts, aging.
+2. BIR-compliant receipts once the receipt rules are confirmed, plus end-of-day cash count.
+3. Recipes with expected yield; outlet next-day orders; resolving short deliveries; team screen.
+4. Customer accounts: sales orders, delivery receipts, invoices, payments, consignment counts, aging.
