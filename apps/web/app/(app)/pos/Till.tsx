@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState, useTransition, type ReactNode } from "react";
+import { toast } from "sonner";
 import { checkout, quoteCart } from "./actions";
 import {
   methodLabel,
@@ -140,6 +141,10 @@ export function Till({ locationId, menu }: { locationId: string; menu: MenuRow[]
         return;
       }
       setDone(r.data);
+      toast.success(`Order slip #${r.data.slip_no} saved`, {
+        description: `Total ${peso(r.data.total_centavos)}${r.data.change_centavos > 0 ? ` · Change ${peso(r.data.change_centavos)}` : ""}`,
+        duration: 8000,
+      });
       clear();
       router.refresh();
     });
@@ -257,9 +262,9 @@ export function Till({ locationId, menu }: { locationId: string; menu: MenuRow[]
       <aside style={{ border: "1px solid #d6d6d6", borderRadius: 8, padding: 16, position: "sticky", top: 12, background: "#fafafa" }}>
         <h2 style={{ marginTop: 0 }}>Order</h2>
         {done ? (
-          <p style={{ background: "#e6f4ea", color: "#1e6b34", padding: 10, borderRadius: 6 }}>
-            Order slip #{done.slip_no} saved. Total {peso(done.total_centavos)}
-            {done.change_centavos > 0 ? `, change ${peso(done.change_centavos)}` : ""}.
+          <p style={small}>
+            Last sale: slip #{done.slip_no}
+            {done.change_centavos > 0 ? `, change ${peso(done.change_centavos)}` : ""}
           </p>
         ) : null}
         {cart.size === 0 ? <p style={small}>Tap an item or a size to add it.</p> : null}

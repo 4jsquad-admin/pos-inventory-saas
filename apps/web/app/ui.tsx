@@ -1,4 +1,6 @@
 import type { CSSProperties, ReactNode } from "react";
+import { Suspense } from "react";
+import { FlashToast } from "./Toasts";
 
 export const field: CSSProperties = { display: "grid", gap: 4, marginBottom: 12 };
 export const input: CSSProperties = { padding: 8, fontSize: 16, border: "1px solid #bbb", borderRadius: 6 };
@@ -30,10 +32,14 @@ export const cell: CSSProperties = { borderBottom: "1px solid #eee", padding: "6
 export const row: CSSProperties = { display: "flex", gap: 8, flexWrap: "wrap", alignItems: "end" };
 
 /** Shows ?error= or ?ok= messages that server actions redirect back with. */
+/** A page's save or error message, shown as a toast. */
 export function Flash({ error, ok }: { error?: string; ok?: string }) {
-  if (error) return <p style={{ background: "#fde8ea", color: "#b00020", padding: 10, borderRadius: 6 }}>{error}</p>;
-  if (ok) return <p style={{ background: "#e6f4ea", color: "#1e6b34", padding: 10, borderRadius: 6 }}>{ok}</p>;
-  return null;
+  if (!error && !ok) return null;
+  return (
+    <Suspense fallback={null}>
+      <FlashToast error={error} ok={ok} />
+    </Suspense>
+  );
 }
 
 export function Badge({ tone, children }: { tone: "bad" | "warn" | "ok" | "info"; children: ReactNode }) {
