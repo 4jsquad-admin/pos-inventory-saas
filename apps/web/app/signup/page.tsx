@@ -1,12 +1,15 @@
 "use client";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { useState, type FormEvent } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { Suspense, useState, type FormEvent } from "react";
 import { browserClient } from "../../lib/supabase/browser";
 import { button, Card, ErrorText, field, input } from "../ui";
 
-export default function SignupPage() {
+function SignupForm() {
   const router = useRouter();
+  // Set when they came from an invite link: after signing up they go back to it.
+  const nextParam = useSearchParams().get("next") ?? "";
+  const next = nextParam.startsWith("/") && !nextParam.startsWith("//") ? nextParam : "";
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -23,8 +26,9 @@ export default function SignupPage() {
     });
     setBusy(false);
     if (error) return setError(error.message);
-    if (!data.session) return setNotice("Check your email to confirm your account, then sign in.");
-    router.replace("/onboarding");
+    if (!data.session)
+      return setNotice(next ? "Check your email to confirm your account, then open your invite link again." : "Check your email to confirm your account, then sign in.");
+    router.replace(next || "/onboarding");
     router.refresh();
   }
 
@@ -50,8 +54,16 @@ export default function SignupPage() {
         </button>
       </form>
       <p>
-        Already have an account? <Link href="/login">Sign in</Link>
+        Already have an account? <Link href={next ? `/login?next=${encodeURIComponent(next)}` : "/login"}>Sign in</Link>
       </p>
     </Card>
+  );
+}
+
+export default function SignupPage() {
+  return (
+    <Suspense>
+      <SignupForm />
+    </Suspense>
   );
 }

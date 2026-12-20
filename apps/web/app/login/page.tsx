@@ -43,7 +43,7 @@ function LoginForm() {
         </button>
       </form>
       <p>
-        New here? <Link href="/signup">Create an account</Link>
+        New here? <Link href={next === "/" ? "/signup" : `/signup?next=${encodeURIComponent(next)}`}>Create an account</Link>
       </p>
     </Card>
   );
