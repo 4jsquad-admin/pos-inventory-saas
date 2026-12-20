@@ -94,12 +94,14 @@ async function saveTags(form: FormData) {
   goTo(form, "ok", "Badges saved.");
 }
 
-async function addRule(form: FormData) {
+// Adds a rule, or saves changes to one when the form carries its id.
+async function saveRule(form: FormData) {
   "use server";
   const { supabase, org } = await orgContext();
   const location = text(form, "location");
   const target = text(form, "target");
   const kind = text(form, "kind");
+  const id = text(form, "rule");
   let amount: number | null = null;
   let percent: number | null = null;
   try {
@@ -108,25 +110,43 @@ async function addRule(form: FormData) {
   } catch (e) {
     goTo(form, "error", (e as Error).message);
   }
+  if (kind !== "hours_before_close" && kind !== "days_before_expiry") goTo(form, "error", "Choose when the rule starts.");
   if (!percent || percent < 1 || percent > 100) goTo(form, "error", "Discount must be 1 to 100 percent.");
   if (amount === null || amount < 0) goTo(form, "error", "Enter the hours or days.");
+  if (kind === "hours_before_close" && (amount <= 0 || amount > 24)) goTo(form, "error", "Hours before closing must be more than 0 and at most 24.");
+  if (kind === "days_before_expiry" && !Number.isInteger(amount)) goTo(form, "error", "Days must be a whole number (0 means the last day).");
   const [targetKind, targetValue] = target.split(":", 2);
-  const { error } = await supabase.from("discount_rules").insert({
-    organization_id: org.id,
+  if (!targetValue || (targetKind !== "item" && targetKind !== "category")) goTo(form, "error", "Choose what the rule applies to.");
+  const values = {
     location_id: text(form, "scope") === "all" ? null : location,
     name: text(form, "name") || "Near-expiry discount",
     item_id: targetKind === "item" ? targetValue : null,
     category: targetKind === "category" ? targetValue : null,
     trigger_kind: kind,
     hours: kind === "hours_before_close" ? amount : null,
-    days: kind === "days_before_expiry" ? Math.round(amount) : null,
+    days: kind === "days_before_expiry" ? amount : null,
     from_time: kind === "days_before_expiry" && text(form, "from") ? text(form, "from") : null,
     percent: Math.round(percent),
-  });
+  };
+  const { error } = id
+    ? await supabase.from("discount_rules").update(values).eq("id", id)
+    : await supabase.from("discount_rules").insert({ organization_id: org.id, ...values });
   if (error) goTo(form, "error", friendly(error));
   revalidatePath("/menu");
   revalidatePath("/pos");
-  goTo(form, "ok", "Discount rule added.");
+  goTo(form, "ok", id ? "Discount rule saved. The till uses it from the next order." : "Discount rule added.");
+}
+
+async function deleteRule(form: FormData) {
+  "use server";
+  const { supabase } = await orgContext();
+  const { error } = await supabase.from("discount_rules").delete().eq("id", text(form, "rule"));
+  // Past sales keep a link to the rule that priced them, so a used rule can only be turned off.
+  if (error?.code === "23503") goTo(form, "error", "This rule was already used in sales, so it can't be deleted. Turn it off instead.");
+  if (error) goTo(form, "error", friendly(error));
+  revalidatePath("/menu");
+  revalidatePath("/pos");
+  goTo(form, "ok", "Discount rule deleted.");
 }
 
 async function toggleRule(form: FormData) {
@@ -146,13 +166,15 @@ async function toggleRule(form: FormData) {
 function describe(rule: RuleRow): string {
   if (rule.trigger_kind === "hours_before_close") return `${Number(rule.hours)} h before closing on the last day`;
   const days = rule.days === 0 ? "On the last day" : `From ${rule.days} day${rule.days === 1 ? "" : "s"} before the last day`;
-  return rule.from_time ? `${days}, from ${rule.from_time.slice(0, 5)}` : days;
+  if (!rule.from_time) return days;
+  const [h = 0, m = 0] = rule.from_time.split(":").map(Number);
+  return `${days}, from ${h % 12 || 12}:${String(m).padStart(2, "0")} ${h >= 12 ? "PM" : "AM"}`;
 }
 
 export default async function MenuPage({
   searchParams,
 }: {
-  searchParams: Promise<{ location?: string; error?: string; ok?: string; q?: string; category?: string; page?: string }>;
+  searchParams: Promise<{ location?: string; error?: string; ok?: string; q?: string; category?: string; page?: string; edit?: string }>;
 }) {
   const { supabase, locations, items, role } = await orgContext();
   const params = await searchParams;
@@ -173,6 +195,7 @@ export default async function MenuPage({
       .select("id, name, location_id, item_id, category, trigger_kind, hours, days, from_time, percent, is_active")
       .or(`location_id.is.null,location_id.eq.${outlet.id}`)
       .order("created_at")
+      .order("name")
       .returns<RuleRow[]>(),
   ]);
   if (e1 || e2) throw new Error((e1 ?? e2)!.message);
@@ -198,6 +221,67 @@ export default async function MenuPage({
   );
   const pageHref = (page: number) => withQuery("/menu", { location: outlet.id, q: params.q, category: params.category, page });
   const tagKeys = Object.keys(tagLabel) as MenuTag[];
+  const editing = canEdit && params.edit ? (rules ?? []).find((r) => r.id === params.edit) : undefined;
+  const ruleHref = (edit?: string) =>
+    withQuery("/menu", { location: outlet.id, q: params.q, category: params.category, page: view.page > 1 ? view.page : undefined, edit }) + "#rule-form";
+  const label = { display: "grid", gap: 4 } as const;
+  const ruleForm = (r?: RuleRow) => (
+    <form action={saveRule} style={row} key={r?.id ?? "new"}>
+      <input type="hidden" name="location" value={outlet.id} />
+      {keepFields}
+      {r ? <input type="hidden" name="rule" value={r.id} /> : null}
+      <label style={label}>
+        Name
+        <input style={input} name="name" placeholder="Pastries before closing" defaultValue={r?.name ?? ""} />
+      </label>
+      <label style={label}>
+        Applies to
+        <select style={input} name="target" required defaultValue={r ? (r.item_id ? `item:${r.item_id}` : `category:${r.category}`) : undefined}>
+          <optgroup label="Whole category">
+            {categories.map((c) => <option key={c} value={`category:${c}`}>All {c}</option>)}
+          </optgroup>
+          <optgroup label="One item">
+            {sellable.map((i) => <option key={i.id} value={`item:${i.id}`}>{i.name}</option>)}
+          </optgroup>
+        </select>
+      </label>
+      <label style={label}>
+        Starts
+        <select style={input} name="kind" defaultValue={r?.trigger_kind ?? "days_before_expiry"}>
+          <option value="days_before_expiry">Days before the last day (0 = on the last day)</option>
+          <option value="hours_before_close">Hours before closing, on the last day</option>
+        </select>
+      </label>
+      <label style={label}>
+        Days or hours
+        <input style={input} name="amount" inputMode="decimal" size={4} required defaultValue={r ? String(Number(r.trigger_kind === "hours_before_close" ? r.hours : r.days)) : "0"} />
+      </label>
+      <label style={label}>
+        From this time (days only)
+        <input style={input} name="from" type="time" defaultValue={r?.from_time?.slice(0, 5) ?? ""} />
+      </label>
+      <label style={label}>
+        Percent off
+        <input style={input} name="percent" inputMode="numeric" size={4} required defaultValue={r ? String(r.percent) : "20"} />
+      </label>
+      <label style={label}>
+        Where
+        <select style={input} name="scope" defaultValue={r && !r.location_id ? "all" : "here"}>
+          <option value="here">{outlet.name} only</option>
+          <option value="all">All outlets</option>
+        </select>
+      </label>
+      <button style={button}>{r ? "Save changes" : "Add rule"}</button>
+      {r ? (
+        <>
+          <button style={{ ...button, background: "#fff", color: "#b00020", border: "1px solid #b00020" }} formAction={deleteRule} formNoValidate>
+            Delete
+          </button>
+          <Link href={withQuery("/menu", { location: outlet.id, q: params.q, category: params.category, page: view.page > 1 ? view.page : undefined }) + "#rules"}>Cancel</Link>
+        </>
+      ) : null}
+    </form>
+  );
 
   return (
     <main>
@@ -305,9 +389,13 @@ export default async function MenuPage({
         {tagKeys.map((t) => `${tagLabel[t].icon} ${tagLabel[t].text}`).join(" · ")}
       </p>
 
-      <h2>Near-expiry discount rules</h2>
+      <div id="rules" style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
+        <h2>Near-expiry discount rules</h2>
+        {canEdit ? <Link href={ruleHref() } style={{ ...button, textDecoration: "none" }}>+ Add a rule</Link> : null}
+      </div>
       <p style={{ color: "#555" }}>
-        When more than one rule fits, the till uses the biggest discount. Expired stock is never sold.
+        When more than one rule fits, the till uses the biggest discount, but never goes below an item&apos;s lowest price.
+        Expired stock is never sold.{canEdit ? " Tap Edit on a rule to change its discount, timing or items." : ""}
       </p>
       <table style={table}>
         <thead>
@@ -315,7 +403,7 @@ export default async function MenuPage({
         </thead>
         <tbody>
           {(rules ?? []).map((r) => (
-            <tr key={r.id}>
+            <tr key={r.id} style={editing?.id === r.id ? { background: "#f3f3f3" } : undefined}>
               <td style={cell}>{r.name}</td>
               <td style={cell}>{r.item_id ? itemName.get(r.item_id) : `All ${r.category}`}</td>
               <td style={cell}>{describe(r)}</td>
@@ -324,6 +412,8 @@ export default async function MenuPage({
               <td style={cell}>{r.is_active ? <Badge tone="ok">On</Badge> : <Badge tone="info">Off</Badge>}</td>
               <td style={cell}>
                 {canEdit ? (
+                  <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+                  <Link href={ruleHref(r.id)} style={{ ...button, textDecoration: "none" }}>Edit</Link>
                   <form action={toggleRule}>
                     <input type="hidden" name="location" value={outlet.id} />
                         {keepFields}
@@ -331,6 +421,7 @@ export default async function MenuPage({
                     <input type="hidden" name="active" value={String(!r.is_active)} />
                     <button style={{ ...button, background: r.is_active ? "#777" : "#111" }}>{r.is_active ? "Turn off" : "Turn on"}</button>
                   </form>
+                  </div>
                 ) : null}
               </td>
             </tr>
@@ -340,51 +431,15 @@ export default async function MenuPage({
       </table>
 
       {canEdit ? (
-        <>
-          <h3>Add a rule</h3>
-          <form action={addRule} style={row}>
-            <input type="hidden" name="location" value={outlet.id} />
-                        {keepFields}
-            <label style={{ display: "grid", gap: 4 }}>
-              Name
-              <input style={input} name="name" placeholder="Pastries before closing" />
-            </label>
-            <label style={{ display: "grid", gap: 4 }}>
-              Applies to
-              <select style={input} name="target" required>
-                {categories.map((c) => <option key={c} value={`category:${c}`}>All {c}</option>)}
-                {sellable.map((i) => <option key={i.id} value={`item:${i.id}`}>{i.name}</option>)}
-              </select>
-            </label>
-            <label style={{ display: "grid", gap: 4 }}>
-              When
-              <select style={input} name="kind">
-                <option value="hours_before_close">Hours before closing, on the last day</option>
-                <option value="days_before_expiry">Days before the last day</option>
-              </select>
-            </label>
-            <label style={{ display: "grid", gap: 4 }}>
-              Hours or days
-              <input style={input} name="amount" inputMode="decimal" size={4} required defaultValue="2" />
-            </label>
-            <label style={{ display: "grid", gap: 4 }}>
-              Starting at (days rule)
-              <input style={input} name="from" type="time" />
-            </label>
-            <label style={{ display: "grid", gap: 4 }}>
-              Percent off
-              <input style={input} name="percent" inputMode="numeric" size={4} required defaultValue="30" />
-            </label>
-            <label style={{ display: "grid", gap: 4 }}>
-              Where
-              <select style={input} name="scope">
-                <option value="here">{outlet.name} only</option>
-                <option value="all">All outlets</option>
-              </select>
-            </label>
-            <button style={button}>Add rule</button>
-          </form>
-        </>
+        <section id="rule-form" style={{ border: "1px solid #ddd", borderRadius: 8, padding: 16, marginTop: 16 }}>
+          <h3 style={{ marginTop: 0 }}>{editing ? `Edit “${editing.name}”` : "Add a rule"}</h3>
+          {editing ? (
+            <p style={{ color: "#555", marginTop: 0 }}>
+              Changes apply from the next order. Sales already made keep the price they were sold at.
+            </p>
+          ) : null}
+          {ruleForm(editing)}
+        </section>
       ) : null}
     </main>
   );
