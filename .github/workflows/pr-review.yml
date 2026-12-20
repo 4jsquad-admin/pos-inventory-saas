@@ -1,0 +1,99 @@
+name: Multi-agent PR review
+
+# Four specialist Claude reviewers (tenant isolation and security, business rules,
+# correctness, tests) review the PR in parallel; a lead reviewer verifies their
+# findings and posts the result. The reviewers are defined in .claude/agents.
+#
+# With ANTHROPIC_API_KEY: runs packages/pr-review on the Claude API and posts one
+# GitHub review with inline comments.
+# With only CLAUDE_CODE_OAUTH_TOKEN (a Claude subscription): runs the /team-review
+# command in Claude Code and posts the report as one PR comment.
+#
+# Runs when a PR is opened, reopened or marked ready for review. To review again
+# after new commits, add the "ai-review" label (it is removed after each run so
+# it can be added again).
+
+on:
+  pull_request:
+    types: [opened, reopened, ready_for_review, labeled]
+
+permissions:
+  contents: read
+  pull-requests: write
+  issues: write
+  id-token: write
+
+concurrency:
+  group: pr-review-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  review:
+    if: >-
+      github.event.pull_request.draft == false &&
+      (github.event.action != 'labeled' || github.event.label.name == 'ai-review')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check for Claude credentials
+        id: auth
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+        run: |
+          if [ -n "$ANTHROPIC_API_KEY" ]; then mode=api
+          elif [ -n "$CLAUDE_CODE_OAUTH_TOKEN" ]; then mode=oauth
+          else
+            mode=none
+            echo "::notice::Skipping the multi-agent review: add an ANTHROPIC_API_KEY or CLAUDE_CODE_OAUTH_TOKEN repository secret to turn it on."
+          fi
+          echo "mode=$mode" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@v4
+        if: steps.auth.outputs.mode != 'none'
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+      - uses: pnpm/action-setup@v4
+        if: steps.auth.outputs.mode == 'api'
+      - uses: actions/setup-node@v4
+        if: steps.auth.outputs.mode == 'api'
+        with:
+          node-version: 22
+          cache: pnpm
+      - if: steps.auth.outputs.mode == 'api'
+        run: pnpm install --frozen-lockfile --filter @pos/pr-review...
+
+      - name: Review (Claude API)
+        if: steps.auth.outputs.mode == 'api'
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REVIEW_MODEL: ${{ vars.REVIEW_MODEL }}
+          REVIEW_EFFORT: ${{ vars.REVIEW_EFFORT }}
+        run: pnpm --filter @pos/pr-review review
+
+      - name: Review (Claude subscription)
+        if: steps.auth.outputs.mode == 'oauth'
+        uses: anthropics/claude-code-action@v1
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          prompt: |
+            /team-review origin/${{ github.event.pull_request.base.ref }} --out .agent-output/review.md
+
+            This is pull request #${{ github.event.pull_request.number }} in ${{ github.repository }}. Only write the report file; a later step posts it.
+          claude_args: >-
+            --model ${{ vars.AGENT_MODEL || 'claude-opus-5-5' }}
+            --max-turns 80
+            --allowedTools "Read,Grep,Glob,LS,Write,Agent,Task,Bash(git:*),Bash(gh pr view:*)"
+      - name: Post the review
+        if: steps.auth.outputs.mode == 'oauth'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: bash scripts/agents/upsert-comment.sh "${{ github.event.pull_request.number }}" "<!-- pos-multi-agent-review -->" .agent-output/review.md
+
+      - name: Remove the ai-review label so it can be added again
+        if: always() && github.event.action == 'labeled'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh api -X DELETE "repos/${{ github.repository }}/issues/${{ github.event.pull_request.number }}/labels/ai-review" || true

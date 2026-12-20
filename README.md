@@ -15,6 +15,9 @@ The plan this code follows: [Cafe POS and inventory MVP plan](https://claude.ai/
 | `apps/api` | Node API (Hono). Exposes the domain rules; database access comes next. |
 | `apps/web` | Next.js back office and owner dashboard. |
 | `apps/pos` | React Native (Expo) counter app, scaffolded in the outlet phase. |
+| `packages/pr-review` | Multi-agent Claude review that comments on every pull request. See its README. |
+| `packages/planning` | Spec and design agents that work on GitHub issues. See its README. |
+| `.claude/agents`, `.claude/skills` | Development agents and their slash commands. See [docs/agents.md](docs/agents.md) to run them locally or on GitHub. |
 | `supabase/migrations` | Postgres schema. Every tenant row has `organization_id`, enforced by row-level security. |
 | `supabase/tests` | Checks that tenants are isolated and stock only changes through movements. |
 

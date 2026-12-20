@@ -1,0 +1,22 @@
+{
+  "name": "@pos/planning",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Requirements and design agents: turn a GitHub issue into a checked spec, then into a threat-checked design.",
+  "scripts": {
+    "plan": "tsx src/main.ts",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.23.0",
+    "zod": "^4.1.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "tsx": "^4.19.0",
+    "typescript": "^5.6.0",
+    "vitest": "^2.1.0"
+  }
+}
