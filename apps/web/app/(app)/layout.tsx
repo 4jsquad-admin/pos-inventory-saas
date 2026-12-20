@@ -10,6 +10,7 @@ const links = [
   { href: "/deliveries", label: "Deliveries" },
   { href: "/stock", label: "Stock" },
   { href: "/menu", label: "Menu" },
+  { href: "/team", label: "Team" },
   { href: "/activity", label: "Activity" },
 ];
 
