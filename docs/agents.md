@@ -40,7 +40,8 @@ Save it as a repository secret named `CLAUDE_CODE_OAUTH_TOKEN`. Runs then count 
 
 **Option B: an API key.** Create a key in the [Claude Console](https://platform.claude.com) and save it as `ANTHROPIC_API_KEY`.
 Runs are billed per token; set a monthly spend limit on the key. With a key, the review posts inline comments on the diff and
-each review and spec reports its cost.
+each review, spec and design reports its cost
+in the collapsed section at the end of what it posts.
 
 If both secrets exist, the API key is used. Also install the [Claude GitHub App](https://github.com/apps/claude) on the repository:
 the test writer and CI fixer push through it, so their commits re-run CI.
