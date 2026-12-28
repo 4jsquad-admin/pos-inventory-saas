@@ -77,6 +77,8 @@ jobs:
         if: steps.auth.outputs.mode == 'oauth'
         uses: anthropics/claude-code-action@v1
         with:
+          # Only the next step posts, so the workflow's own token is enough and the Claude GitHub App isn't needed.
+          github_token: ${{ secrets.GITHUB_TOKEN }}
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           prompt: |
             /team-review origin/${{ github.event.pull_request.base.ref }} --out .agent-output/review.md
@@ -86,6 +88,9 @@ jobs:
             --model ${{ vars.AGENT_MODEL || 'claude-opus-5-5' }}
             --max-turns 80
             --allowedTools "Read,Grep,Glob,LS,Write,Agent,Task,Bash(git:*),Bash(gh pr view:*)"
+      - name: Show the agents' cost and any error
+        if: always() && steps.auth.outputs.mode == 'oauth'
+        run: bash scripts/agents/report-run.sh
       - name: Post the review
         if: steps.auth.outputs.mode == 'oauth'
         env:
