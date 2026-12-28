@@ -8,7 +8,7 @@
  *   pnpm --filter @pos/pr-review review -- --base origin/main --head HEAD --dry-run
  * prints the review instead of posting it. Needs ANTHROPIC_API_KEY or `ant auth login`.
  *
- * Settings (environment): REVIEW_MODEL (default claude-opus-5-5), REVIEW_EFFORT (default high).
+ * Settings (environment): REVIEW_MODEL (default claude-opus-5-5), REVIEW_EFFORT (default medium).
  */
 import Anthropic from "@anthropic-ai/sdk";
 import { execFileSync } from "node:child_process";

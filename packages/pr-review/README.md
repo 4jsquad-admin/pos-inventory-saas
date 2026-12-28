@@ -10,8 +10,9 @@ Every pull request gets reviewed by a small team of Claude agents:
 | Tests and maintainability | Changed behaviour without a test, tests that can't fail, RLS policies without a check |
 | Lead reviewer | Checks every specialist finding against the code, drops what doesn't hold up, merges duplicates, picks the verdict |
 
-The four specialists run in parallel on the same context (README, `guidelines.md`, the PR description,
-the diff, full contents of changed files, and the existing schema). The lead reviewer then posts a single
+The four specialists work on the same context (README, `guidelines.md`, the PR description, the diff, full contents of
+changed files, and the existing schema if product code changed). The first starts alone and the rest join once it
+responds, so they read its prompt cache instead of each paying for the whole context. The lead reviewer then posts a single
 GitHub review: findings on diff lines become inline comments, the rest go in the review body.
 The review is always posted as a comment, so it never blocks a merge on its own.
 
@@ -22,7 +23,7 @@ See [docs/agents.md](../../docs/agents.md). With an `ANTHROPIC_API_KEY` secret t
 as a PR comment. Locally, run `/team-review` in Claude Code.
 
 Optional repository variables for this package: `REVIEW_MODEL` (default `claude-opus-5-5`) and `REVIEW_EFFORT`
-(`low` to `max`, default `high`).
+(`low` to `max`, default `medium`).
 
 The workflow (`.github/workflows/pr-review.yml`) runs when a non-draft PR is opened, reopened or marked ready.
 To review again after new commits, add the `ai-review` label; the workflow removes it when done.

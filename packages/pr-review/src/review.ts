@@ -11,6 +11,8 @@ import {
 } from "./reviewers.js";
 
 export const DEFAULT_MODEL = "claude-opus-5-5";
+/** Applies to every call: changing effort between calls would stop them sharing the prompt cache. */
+export const DEFAULT_EFFORT = "medium";
 
 export interface ReviewOptions {
   model?: string;
@@ -49,7 +51,9 @@ Line numbers: <changed_files> shows each file with its new line numbers in the l
 
 function sharedSystem(ctx: ReviewContext): BetaTextBlockParam[] {
   // Identical for every call in one review, so the large PR context is written to the
-  // prompt cache once and read by the remaining calls.
+  // prompt cache once and read by the remaining calls. runReview starts the first
+  // specialist alone for that reason: a cache entry is readable only once the call
+  // that writes it has started to respond.
   return [
     { type: "text", text: BASE_SYSTEM },
     { type: "text", text: ctx.sharedPrompt, cache_control: { type: "ephemeral" } },
@@ -62,13 +66,20 @@ export async function runReview(
   opts: ReviewOptions,
 ): Promise<ReviewResult> {
   const model = opts.model ?? DEFAULT_MODEL;
-  const effort = opts.effort ?? "high";
+  const effort = opts.effort ?? DEFAULT_EFFORT;
   const reviewers = opts.reviewers;
   const usage: UsageTotals = { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, calls: 0 };
 
-  const specialists = await Promise.all(
-    reviewers.map((reviewer) => runSpecialist(client, ctx, reviewer, model, effort, usage)),
-  );
+  const [first, ...rest] = reviewers;
+  if (!first) throw new Error("No reviewers to run.");
+  let release = () => {};
+  const cacheReady = new Promise<void>((resolve) => (release = resolve));
+  const firstRun = runSpecialist(client, ctx, first, model, effort, usage, release).finally(release);
+  await cacheReady;
+  const specialists = await Promise.all([
+    firstRun,
+    ...rest.map((reviewer) => runSpecialist(client, ctx, reviewer, model, effort, usage)),
+  ]);
   const failed = specialists.filter((s) => s.error);
   if (failed.length === specialists.length) {
     throw new Error(`Every reviewer failed. First error: ${failed[0]?.error ?? "unknown"}`);
@@ -84,6 +95,7 @@ async function runSpecialist(
   model: string,
   effort: NonNullable<ReviewOptions["effort"]>,
   usage: UsageTotals,
+  onStart?: () => void,
 ): Promise<SpecialistResult> {
   const prompt = `You are the "${reviewer.name}" reviewer (id: ${reviewer.id}). Review the pull request only for the concerns below. Other reviewers cover everything else, so stay in your lane.
 
@@ -92,7 +104,7 @@ async function runSpecialist(
 
 Return your findings. Use confidence "low" for anything you suspect but can't confirm from the code shown.`;
   try {
-    const response = await client.beta.messages.parse({
+    const stream = client.beta.messages.stream({
       model,
       max_tokens: 16000,
       betas: ["server-side-fallback-2026-07-01"],
@@ -102,7 +114,9 @@ Return your findings. Use confidence "low" for anything you suspect but can't co
       system: sharedSystem(ctx),
       messages: [{ role: "user", content: prompt }],
     });
-    addUsage(usage, response.usage);
+    if (onStart) stream.once("streamEvent", onStart);
+    const response = await stream.finalMessage();
+    addUsage(usage, reviewer.id, response.usage);
     if (response.stop_reason === "refusal") return { reviewer, error: "the model declined this review" };
     if (response.stop_reason === "max_tokens") return { reviewer, error: "the review ran out of output tokens" };
     if (!response.parsed_output) return { reviewer, error: "the review did not return valid findings" };
@@ -151,13 +165,17 @@ Order findings from most to least severe.`;
     system: sharedSystem(ctx),
     messages: [{ role: "user", content: prompt }],
   });
-  addUsage(usage, response.usage);
+  addUsage(usage, "lead", response.usage);
   if (response.stop_reason === "refusal") throw new Error("The lead reviewer declined this review.");
   if (!response.parsed_output) throw new Error(`The lead reviewer returned no valid result (stop reason: ${response.stop_reason}).`);
   return response.parsed_output;
 }
 
-function addUsage(totals: UsageTotals, u: BetaUsage): void {
+function addUsage(totals: UsageTotals, label: string, u: BetaUsage): void {
+  console.log(
+    `${label} tokens: ${u.input_tokens} input, ${u.cache_creation_input_tokens ?? 0} cache write, ` +
+      `${u.cache_read_input_tokens ?? 0} cache read, ${u.output_tokens} output`,
+  );
   totals.calls += 1;
   totals.inputTokens += u.input_tokens;
   totals.outputTokens += u.output_tokens;
