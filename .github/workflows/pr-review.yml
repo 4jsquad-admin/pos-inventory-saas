@@ -9,7 +9,8 @@ name: Multi-agent PR review
 # With only CLAUDE_CODE_OAUTH_TOKEN (a Claude subscription): runs the /team-review
 # command in Claude Code and posts the report as one PR comment.
 #
-# Runs when a PR is opened, reopened or marked ready for review. To review again
+# Runs when a PR is opened, reopened or marked ready for review, unless it only
+# changes documentation. To review again (or review a documentation change)
 # after new commits, add the "ai-review" label (it is removed after each run so
 # it can be added again).
 
@@ -42,7 +43,15 @@ jobs:
           CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
         run: |
           if [ -n "$ANTHROPIC_API_KEY" ]; then mode=api
-          elif [ -n "$CLAUDE_CODE_OAUTH_TOKEN" ]; then mode=oauth
+          elif [ -n "$CLAUDE_CODE_OAUTH_TOKEN" ]; then
+            mode=oauth
+            # Says what looks wrong with the token without printing any of it.
+            case "$CLAUDE_CODE_OAUTH_TOKEN" in
+              *[[:space:]]*) echo "::warning::CLAUDE_CODE_OAUTH_TOKEN contains a space or line break. Save it again as one unbroken line." ;;
+              sk-ant-oat*) ;;
+              sk-ant-api*) echo "::warning::CLAUDE_CODE_OAUTH_TOKEN holds an API key. Save that as ANTHROPIC_API_KEY, or run 'claude setup-token' for a subscription token." ;;
+              *) echo "::warning::CLAUDE_CODE_OAUTH_TOKEN doesn't start like a token from 'claude setup-token' (sk-ant-oat...)." ;;
+            esac
           else
             mode=none
             echo "::notice::Skipping the multi-agent review: add an ANTHROPIC_API_KEY or CLAUDE_CODE_OAUTH_TOKEN repository secret to turn it on."
@@ -54,18 +63,32 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha }}
           fetch-depth: 0
+      - name: Skip changes that are only documentation
+        id: scope
+        if: steps.auth.outputs.mode != 'none'
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          ASKED: ${{ github.event.action == 'labeled' }}
+        run: |
+          # The ai-review label is a direct request, so it always gets a review. Agent and package Markdown counts as code.
+          if [ "$ASKED" != "true" ] && ! git diff --name-only "$BASE...HEAD" | grep -qvE '^(docs/.*|[^/]*)\.md$'; then
+            echo "::notice::Only documentation changed, so there is no review. Add the ai-review label to get one."
+            echo "mode=none" >> "$GITHUB_OUTPUT"
+          else
+            echo "mode=${{ steps.auth.outputs.mode }}" >> "$GITHUB_OUTPUT"
+          fi
       - uses: pnpm/action-setup@v4
-        if: steps.auth.outputs.mode == 'api'
+        if: steps.scope.outputs.mode == 'api'
       - uses: actions/setup-node@v4
-        if: steps.auth.outputs.mode == 'api'
+        if: steps.scope.outputs.mode == 'api'
         with:
           node-version: 22
           cache: pnpm
-      - if: steps.auth.outputs.mode == 'api'
+      - if: steps.scope.outputs.mode == 'api'
         run: pnpm install --frozen-lockfile --filter @pos/pr-review...
 
       - name: Review (Claude API)
-        if: steps.auth.outputs.mode == 'api'
+        if: steps.scope.outputs.mode == 'api'
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -74,9 +97,11 @@ jobs:
         run: pnpm --filter @pos/pr-review review
 
       - name: Review (Claude subscription)
-        if: steps.auth.outputs.mode == 'oauth'
+        if: steps.scope.outputs.mode == 'oauth'
         uses: anthropics/claude-code-action@v1
         with:
+          # Only the next step posts, so the workflow's own token is enough and the Claude GitHub App isn't needed.
+          github_token: ${{ secrets.GITHUB_TOKEN }}
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           prompt: |
             /team-review origin/${{ github.event.pull_request.base.ref }} --out .agent-output/review.md
@@ -84,10 +109,15 @@ jobs:
             This is pull request #${{ github.event.pull_request.number }} in ${{ github.repository }}. Only write the report file; a later step posts it.
           claude_args: >-
             --model ${{ vars.AGENT_MODEL || 'claude-opus-5-5' }}
+            --effort ${{ vars.REVIEW_EFFORT || 'medium' }}
             --max-turns 80
+            --max-budget-usd ${{ vars.REVIEW_BUDGET_USD || '3' }}
             --allowedTools "Read,Grep,Glob,LS,Write,Agent,Task,Bash(git:*),Bash(gh pr view:*)"
+      - name: Show the agents' cost and any error
+        if: always() && steps.scope.outputs.mode == 'oauth'
+        run: bash scripts/agents/report-run.sh
       - name: Post the review
-        if: steps.auth.outputs.mode == 'oauth'
+        if: steps.scope.outputs.mode == 'oauth'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: bash scripts/agents/upsert-comment.sh "${{ github.event.pull_request.number }}" "<!-- pos-multi-agent-review -->" .agent-output/review.md

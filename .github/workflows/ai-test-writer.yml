@@ -79,6 +79,7 @@ jobs:
           claude_args: >-
             --model ${{ vars.AGENT_MODEL || 'claude-opus-5-5' }}
             --max-turns 80
+            --max-budget-usd ${{ vars.AGENT_BUDGET_USD || '4' }}
             --allowedTools "Edit,MultiEdit,Write,Read,Glob,Grep,LS,Bash(pnpm:*),Bash(git:*),Bash(gh pr view:*),Bash(gh pr diff:*),Bash(gh pr comment:*)"
 
       - name: Remove the ai-tests label so it can be added again

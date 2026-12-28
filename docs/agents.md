@@ -12,7 +12,7 @@ The agents are defined once, as Claude Code subagents in [`.claude/agents`](../.
 | Design | `architect`, `threat-modeller` | `/design <issue>` | Add the `ai-design` label (this approves the spec) |
 | Tests | `test-writer` | `/write-tests [base]` | Add the `ai-tests` label to a PR |
 | CI fixes | `ci-fixer` | `/fix-ci [run id, PR or command]` | Runs when CI fails on a PR |
-| Review | `tenant-security-reviewer`, `domain-rules-reviewer`, `correctness-reviewer`, `tests-reviewer`, and a lead pass | `/team-review [base]` | Runs when a PR is opened or marked ready; add `ai-review` to re-run |
+| Review | `tenant-security-reviewer`, `domain-rules-reviewer`, `correctness-reviewer`, `tests-reviewer`, and a lead pass | `/team-review [base]` | Runs when a PR is opened or marked ready, unless only docs changed; add `ai-review` to re-run |
 
 ## Run them locally (Claude subscription)
 
@@ -39,14 +39,26 @@ Approve access in the browser. The command prints a token that lasts a year; it 
 Save it as a repository secret named `CLAUDE_CODE_OAUTH_TOKEN`. Runs then count against your subscription's usage limits.
 
 **Option B: an API key.** Create a key in the [Claude Console](https://platform.claude.com) and save it as `ANTHROPIC_API_KEY`.
-Runs are billed per token; set a monthly spend limit on the key. With a key, the review posts inline comments on the diff and
-each review and spec reports its cost.
+Runs are billed per token. Spend limits belong to a Console workspace, not a key: create the key in its own workspace and set
+that workspace's monthly spend limit. With a key, the review posts inline comments on the diff and each review, spec and design
+reports its cost in the collapsed section at the end of what it posts.
 
 If both secrets exist, the API key is used. Also install the [Claude GitHub App](https://github.com/apps/claude) on the repository:
 the test writer and CI fixer push through it, so their commits re-run CI.
 
-Optional repository variables: `AGENT_MODEL` (default `claude-opus-5-5`) and `AGENT_EFFORT` for all agents,
-`REVIEW_MODEL` and `REVIEW_EFFORT` for the API-key review.
+Optional repository variables: `AGENT_MODEL` (default `claude-opus-5-5`) for all agents, `AGENT_EFFORT` for the API-key
+planning runs, `REVIEW_MODEL` for the API-key review, and `REVIEW_EFFORT` (default `medium`) for every review.
+
+### What limits the cost
+
+- A PR that only changes documentation isn't reviewed unless you add the `ai-review` label.
+- In Claude Code runs, the correctness and tests reviewers use Sonnet, at half the price of Opus. The security and
+  business-rules reviewers and the lead use Opus. Change it with the `model` line in `.claude/agents`.
+- With an API key, the four reviewers share one cached copy of the PR, and the database schema is sent only when product
+  code changed.
+- Claude Code runs stop at a dollar limit, counted at API prices even on a subscription: `REVIEW_BUDGET_USD` (default 3)
+  for a review and `AGENT_BUDGET_USD` (default 4) for the CI fixer and test writer. A run can end slightly over, because the
+  limit is checked between steps.
 
 ## Changing how an agent behaves
 

@@ -79,9 +79,10 @@ export function buildContext(repoDir: string, pr: PullRequestInfo, diff: string)
   }
   if (fileParts.length) parts.push(`<changed_files>\n${fileParts.join("\n")}\n</changed_files>`);
 
-  // The schema is what tenant isolation depends on, so include it whenever it fits.
+  // Tenant isolation depends on the schema, so any change to product code gets it. It is most of the
+  // prompt on a small PR, so changes that can't touch the database (docs, workflows, tooling) go without.
   const migrationsDir = join(repoDir, "supabase/migrations");
-  if (existsSync(migrationsDir)) {
+  if (files.some((f) => needsSchema(f.path)) && existsSync(migrationsDir)) {
     const changed = new Set(files.map((f) => f.path));
     const schemaParts: string[] = [];
     for (const name of readdirSync(migrationsDir).sort()) {
@@ -96,6 +97,12 @@ export function buildContext(repoDir: string, pr: PullRequestInfo, diff: string)
   }
 
   return { pr, files, sharedPrompt: parts.join("\n\n"), omitted };
+}
+
+/** Product code: everything that reads or writes the database, or renders what it returns. */
+export function needsSchema(path: string): boolean {
+  if (/\.mdx?$/i.test(path)) return false;
+  return /^(apps|supabase|packages\/domain)\//.test(path);
 }
 
 function numberLines(content: string): string {
