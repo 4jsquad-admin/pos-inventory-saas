@@ -1,0 +1,117 @@
+name: AI CI fixer
+
+# When CI fails on a pull request, finds the root cause and pushes a small fix to
+# the PR branch, or comments with what it found when a fix needs a person.
+# Instructions: .claude/agents/ci-fixer.md (also runs locally as /fix-ci)
+#
+# Runs only for PR branches in this repository (never forks), and at most once in a
+# row: if the failing commit is its own fix, it stops and leaves it to a person.
+# Skips until ANTHROPIC_API_KEY or CLAUDE_CODE_OAUTH_TOKEN is set.
+#
+# Security: this checks out the PR branch and runs its build and tests with write
+# access, like the CI job itself. Anyone who can push a branch here is trusted with that.
+
+on:
+  workflow_run:
+    workflows: ["CI"]
+    types: [completed]
+
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+  actions: read
+  id-token: write # lets the action use the Claude GitHub App token, so its push re-runs CI
+
+concurrency:
+  group: ai-ci-fixer-${{ github.event.workflow_run.head_branch }}
+  cancel-in-progress: true
+
+jobs:
+  fix:
+    if: >-
+      github.event.workflow_run.conclusion == 'failure' &&
+      github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      github.event.workflow_run.pull_requests[0] &&
+      !contains(github.event.workflow_run.head_commit.message, '[ci-fixer]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Check for Claude credentials
+        id: key
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+        run: |
+          if [ -n "$ANTHROPIC_API_KEY" ] || [ -n "$CLAUDE_CODE_OAUTH_TOKEN" ]; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::Skipping the CI fixer: add an ANTHROPIC_API_KEY or CLAUDE_CODE_OAUTH_TOKEN repository secret to turn it on."
+            echo "present=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Skip if the PR branch has moved on
+        id: fresh
+        if: steps.key.outputs.present == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR: ${{ github.event.workflow_run.pull_requests[0].number }}
+          FAILED_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          head=$(gh api "repos/${{ github.repository }}/pulls/$PR" --jq .head.sha)
+          if [ "$head" != "$FAILED_SHA" ]; then
+            echo "::notice::PR #$PR has newer commits than the failed run; skipping."
+            echo "current=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "current=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/checkout@v4
+        if: steps.fresh.outputs.current == 'true'
+        with:
+          ref: ${{ github.event.workflow_run.head_branch }}
+          fetch-depth: 0
+      - uses: pnpm/action-setup@v4
+        if: steps.fresh.outputs.current == 'true'
+      - uses: actions/setup-node@v4
+        if: steps.fresh.outputs.current == 'true'
+        with:
+          node-version: 22
+          cache: pnpm
+      - name: Install dependencies, Postgres path and failure logs
+        if: steps.fresh.outputs.current == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+        run: |
+          pnpm install --frozen-lockfile
+          echo "PG_BIN=$(ls -d /usr/lib/postgresql/*/bin | tail -1)" >> "$GITHUB_ENV"
+          git config --global user.name "claude[bot]"
+          git config --global user.email "41898282+claude[bot]@users.noreply.github.com"
+          # Kept inside the checkout so the agent can read it, and excluded from git so it is never committed.
+          mkdir -p .ci-failure && echo ".ci-failure/" >> .git/info/exclude
+          gh run view "$RUN_ID" --repo "${{ github.repository }}" --log-failed | tail -c 200000 > .ci-failure/failed.log || true
+          echo "Saved $(wc -c < .ci-failure/failed.log) bytes of failed-step logs"
+
+      - name: Diagnose and fix
+        if: steps.fresh.outputs.current == 'true'
+        uses: anthropics/claude-code-action@v1
+        with:
+          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          additional_permissions: |
+            actions: read
+          prompt: |
+            You are the CI fixer agent for this repository. Follow the instructions in .claude/agents/ci-fixer.md exactly.
+
+            Repository: ${{ github.repository }}
+            Pull request: #${{ github.event.workflow_run.pull_requests[0].number }}
+            Base branch: ${{ github.event.workflow_run.pull_requests[0].base.ref }}
+            PR branch (checked out): ${{ github.event.workflow_run.head_branch }}
+            Failed run: ${{ github.event.workflow_run.html_url }}
+            The failed steps' logs are in .ci-failure/failed.log (the last 200 KB).
+          claude_args: >-
+            --model ${{ vars.AGENT_MODEL || 'claude-opus-5-5' }}
+            --max-turns 80
+            --allowedTools "Edit,MultiEdit,Write,Read,Glob,Grep,LS,Bash(pnpm:*),Bash(git:*),Bash(gh pr view:*),Bash(gh pr diff:*),Bash(gh pr comment:*),Bash(gh run view:*)"
